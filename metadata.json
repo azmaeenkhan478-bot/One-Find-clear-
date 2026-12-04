@@ -1,0 +1,6 @@
+{
+  "name": "One Find Clear",
+  "description": "Smart cache cleaner, RAM optimizer, battery monitor, one-tap scanner, AI smart assistant, and storage health report app.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

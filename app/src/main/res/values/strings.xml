@@ -1,0 +1,22 @@
+<resources>
+    <string name="app_name">One Find Clear</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_scan">Scan</string>
+    <string name="nav_cleaner">Cache</string>
+    <string name="nav_boost">Storage</string>
+    <string name="nav_toolbox">Toolbox</string>
+    <string name="nav_pro">Pro AI</string>
+    <string name="tile_smart_cleaner">Smart Cleaner</string>
+    <string name="tile_ram_storage">RAM Storage</string>
+    <string name="tile_battery">Battery</string>
+    <string name="tile_one_tap_scan">One Tap Scan</string>
+    <string name="one_tap_scan">One-Tap Scan</string>
+    <string name="scanning_device">Scanning Device...</string>
+    <string name="optimize_now">Optimize Now</string>
+    <string name="pro_badge">PRO</string>
+    <string name="ai_assistant_title">AI Smart Assistant</string>
+    <string name="storage_health_report_title">Storage Health Report</string>
+    <string name="deep_folder_scan_title">Deep Folder Inspector</string>
+    <string name="accessibility_service_label">One Find Clear Auto Cleaner</string>
+    <string name="accessibility_service_description">Optional assistant that taps Storage and Clear cache inside System Settings only while you run Automatic Cache Cleaning.</string>
+</resources>
