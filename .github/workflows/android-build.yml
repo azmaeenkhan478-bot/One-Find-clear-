@@ -30,24 +30,53 @@ jobs:
       - name: Make Gradle wrapper executable
         run: chmod +x ./gradlew
 
-      - name: Accept Android SDK licenses
+      - name: Ensure Android SDK licenses & required platform
         run: |
-          if [ -n "${ANDROID_HOME:-}" ]; then
-            mkdir -p "$ANDROID_HOME/licenses"
-            for mgr in "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager; do
-              if [ -x "$mgr" ]; then
-                yes | "$mgr" --licenses >/dev/null 2>&1 || true
-              fi
-            done
-          fi
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "Using Android SDK at: $SDK_DIR"
+          mkdir -p "$SDK_DIR/licenses"
+          grep -qxF "24333f8a63b6825ea9c5514f83c2829b004d1fee" "$SDK_DIR/licenses/android-sdk-license" 2>/dev/null || printf '\n24333f8a63b6825ea9c5514f83c2829b004d1fee\n' >> "$SDK_DIR/licenses/android-sdk-license"
+          grep -qxF "84831b9409646a918e30573bab4c9c91346d8abd" "$SDK_DIR/licenses/android-sdk-preview-license" 2>/dev/null || printf '\n84831b9409646a918e30573bab4c9c91346d8abd\n' >> "$SDK_DIR/licenses/android-sdk-preview-license"
+          grep -qxF "33b6a2b64607f11b759f320ef9dff4ae5c47d97a" "$SDK_DIR/licenses/google-gdk-license" 2>/dev/null || printf '\n33b6a2b64607f11b759f320ef9dff4ae5c47d97a\n' >> "$SDK_DIR/licenses/google-gdk-license"
 
-      - name: Restore debug signing keystore
-        run: |
-          if [ ! -f debug.keystore ] && [ -f debug.keystore.base64 ]; then
-            base64 --decode debug.keystore.base64 > debug.keystore
-            test -s debug.keystore
-            echo "Decoded debug.keystore successfully."
+          SDK_MGR=""
+          for candidate in "$SDK_DIR"/cmdline-tools/*/bin/sdkmanager "$SDK_DIR"/tools/bin/sdkmanager; do
+            if [ -x "$candidate" ]; then
+              SDK_MGR="$candidate"
+              break
+            fi
+          done
+
+          if [ -n "$SDK_MGR" ]; then
+            echo "Found sdkmanager: $SDK_MGR"
+            yes | "$SDK_MGR" --sdk_root="$SDK_DIR" --licenses >/dev/null 2>&1 || true
+            if [ ! -d "$SDK_DIR/platforms/android-36.1" ] || [ ! -d "$SDK_DIR/build-tools/36.0.0" ]; then
+              yes | "$SDK_MGR" --sdk_root="$SDK_DIR" --install "platforms;android-36.1" "build-tools;36.0.0"
+            fi
+          else
+            echo "Warning: sdkmanager not found under $SDK_DIR"
           fi
+          ls -la "$SDK_DIR/platforms" "$SDK_DIR/build-tools" || true
+
+      - name: Restore or initialize debug signing keystore
+        run: |
+          if [ ! -s debug.keystore ] && [ -f debug.keystore.base64 ]; then
+            base64 --decode debug.keystore.base64 > debug.keystore
+            echo "Decoded debug.keystore from debug.keystore.base64."
+          fi
+          if [ ! -s debug.keystore ]; then
+            keytool -genkeypair -v \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+            echo "Generated fallback debug.keystore."
+          fi
+          keytool -list -keystore debug.keystore -storepass android -alias androiddebugkey
 
       - name: Prepare environment file
         run: |
@@ -74,7 +103,8 @@ jobs:
           ./gradlew :app:assembleDebug \
             --no-daemon \
             --no-configuration-cache \
-            -Dorg.gradle.jvmargs="-Xmx2560m -Dfile.encoding=UTF-8" \
+            --console=plain \
+            -Dorg.gradle.jvmargs="-Xmx3584m -XX:MaxMetaspaceSize=1024m -Dfile.encoding=UTF-8" \
             -Dorg.gradle.workers.max=2 \
             --stacktrace
 
@@ -93,7 +123,8 @@ jobs:
             --tests "com.example.OfflineAiAssistantEngineTest" \
             --no-daemon \
             --no-configuration-cache \
-            -Dorg.gradle.jvmargs="-Xmx2560m -Dfile.encoding=UTF-8" \
+            --console=plain \
+            -Dorg.gradle.jvmargs="-Xmx3584m -XX:MaxMetaspaceSize=1024m -Dfile.encoding=UTF-8" \
             -Dorg.gradle.workers.max=2 \
             --stacktrace
 
@@ -107,7 +138,8 @@ jobs:
           ./gradlew :app:assembleRelease :app:bundleRelease \
             --no-daemon \
             --no-configuration-cache \
-            -Dorg.gradle.jvmargs="-Xmx2560m -Dfile.encoding=UTF-8" \
+            --console=plain \
+            -Dorg.gradle.jvmargs="-Xmx3584m -XX:MaxMetaspaceSize=1024m -Dfile.encoding=UTF-8" \
             -Dorg.gradle.workers.max=2 \
             --stacktrace
 
@@ -146,7 +178,7 @@ jobs:
             echo ""
             echo "| Artifact | Status | Notes |"
             echo "| :--- | :--- | :--- |"
-            echo "| Debug APK (\`OneFindClear-debug-apk\`) | Built | Signed with shared project debug keystore |"
+            echo "| Debug APK (\`OneFindClear-debug-apk\`) | Built | Signed with project debug keystore |"
             echo "| Unit Tests | Executed | Verified core JVM and Offline AI tests |"
             if [ "${{ steps.release_signing.outputs.enabled }}" = "true" ]; then
               echo "| Release APK & AAB | Built | Signed with repository release keystore |"
