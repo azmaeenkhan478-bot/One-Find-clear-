@@ -1,0 +1,58 @@
+{
+  "entities": {
+    "FeedbackEntry": {
+      "title": "FeedbackEntry",
+      "description": "User feedback message, category, optional sender contact details, and developer triage status for One Find Clear.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID of the user who submitted feedback."
+        },
+        "name": {
+          "type": "string",
+          "description": "Optional submitter display name (up to 80 characters)."
+        },
+        "email": {
+          "type": "string",
+          "description": "Optional submitter contact email (up to 120 characters)."
+        },
+        "category": {
+          "type": "string",
+          "enum": ["BUG_REPORT", "FEATURE_REQUEST", "SUGGESTIONS", "OTHER"],
+          "description": "Category selected by the user."
+        },
+        "message": {
+          "type": "string",
+          "description": "Feedback body text (3 to 2000 characters)."
+        },
+        "deviceModel": {
+          "type": "string",
+          "description": "Optional device manufacturer/model and OS label (up to 80 characters)."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["OPEN", "REVIEWED", "RESOLVED"],
+          "description": "Developer triage status managed by Azmain Khan."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp written via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp written via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "category", "message", "status", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/feedback/{feedbackId}": {
+      "schema": { "$ref": "#/entities/FeedbackEntry" },
+      "description": "Online feedback collection scoped to the submitter and the authorized developer dashboard (Azmain Khan)."
+    }
+  }
+}

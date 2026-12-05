@@ -1,10 +1,12 @@
 package com.example.data
 
 import android.app.ActivityManager
+import android.app.usage.UsageStatsManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.ApplicationInfo
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
@@ -197,27 +199,137 @@ class DeviceTelemetryRepository(private val context: Context) {
         )
     }
 
-    suspend fun optimizeMemory(): OptimizationResult = withContext(Dispatchers.Default) {
-        val beforeRam = getRamSnapshot()
-        val cacheFreed = cleanCacheCategories(
-            setOf(CacheCategoryType.INTERNAL_CACHE, CacheCategoryType.RESIDUAL_TEMP)
-        )
-        System.gc()
-        System.runFinalization()
-        val afterRam = getRamSnapshot()
-        val heapFreed = (beforeRam.appHeapUsedBytes - afterRam.appHeapUsedBytes).coerceAtLeast(0L)
-        val systemDelta = (afterRam.availableRamBytes - beforeRam.availableRamBytes).coerceAtLeast(0L)
-        val totalFreed = maxOf(cacheFreed + heapFreed, systemDelta)
-        OptimizationResult(
-            bytesFreed = totalFreed,
-            heapDeltaBytes = heapFreed,
-            message = if (totalFreed > 0L) {
-                "Reclaimed ${formatBytes(totalFreed)} across cache & runtime heap"
-            } else {
-                "Memory trimmed and runtime heap compacted"
+    suspend fun loadRunningBackgroundApps(hasUsageAccess: Boolean): List<BackgroundProcessEntry> =
+        withContext(Dispatchers.IO) {
+            val pm = context.packageManager
+            val resultMap = linkedMapOf<String, BackgroundProcessEntry>()
+
+            // 1. Inspect accessible running processes reported by ActivityManager
+            val runningProcs = runCatching { activityManager.runningAppProcesses }.getOrNull().orEmpty()
+            for (proc in runningProcs) {
+                val pkgList = proc.pkgList ?: arrayOf(proc.processName.substringBefore(':'))
+                val memBytes = runCatching {
+                    val info = activityManager.getProcessMemoryInfo(intArrayOf(proc.pid))
+                    (info.firstOrNull()?.totalPss ?: 0) * 1024L
+                }.getOrDefault(0L)
+
+                for (pkg in pkgList) {
+                    if (pkg.isBlank() || pkg == context.packageName) continue
+                    val appInfo = runCatching { pm.getApplicationInfo(pkg, 0) }.getOrNull() ?: continue
+                    val isSystem = (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0
+                    if (isSystem) continue
+                    val label = runCatching { pm.getApplicationLabel(appInfo).toString() }.getOrDefault(pkg)
+                    val existing = resultMap[pkg]
+                    val combinedMem = maxOf(existing?.memoryBytes ?: 0L, memBytes)
+                    resultMap[pkg] = BackgroundProcessEntry(
+                        packageName = pkg,
+                        appName = label,
+                        lastActiveMillis = System.currentTimeMillis(),
+                        memoryBytes = combinedMem,
+                        isMemoryMeasured = combinedMem > 0L,
+                        isSystemEssential = false,
+                        statusLabel = if (proc.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND_SERVICE) {
+                            "Active Service"
+                        } else {
+                            "Background Cached"
+                        }
+                    )
+                }
             }
-        )
+
+            // 2. When Usage Access is granted, include recently active user apps eligible for background stop
+            if (hasUsageAccess) {
+                val usageManager = context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager
+                val endTime = System.currentTimeMillis()
+                val startTime = endTime - 4L * 60L * 60L * 1000L
+                val stats = runCatching {
+                    usageManager?.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, startTime, endTime)
+                }.getOrNull().orEmpty()
+
+                for (stat in stats.sortedByDescending { it.lastTimeUsed }) {
+                    val pkg = stat.packageName ?: continue
+                    if (pkg == context.packageName || stat.lastTimeUsed <= 0L) continue
+                    if (pkg in resultMap) continue
+                    val appInfo = runCatching { pm.getApplicationInfo(pkg, 0) }.getOrNull() ?: continue
+                    val isSystem = (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0
+                    if (isSystem) continue
+                    val label = runCatching { pm.getApplicationLabel(appInfo).toString() }.getOrDefault(pkg)
+                    resultMap[pkg] = BackgroundProcessEntry(
+                        packageName = pkg,
+                        appName = label,
+                        lastActiveMillis = stat.lastTimeUsed,
+                        memoryBytes = 0L,
+                        isMemoryMeasured = false,
+                        isSystemEssential = false,
+                        statusLabel = "Recent Background App"
+                    )
+                    if (resultMap.size >= 24) break
+                }
+            }
+
+            resultMap.values.sortedWith(
+                compareByDescending<BackgroundProcessEntry> { it.memoryBytes }
+                    .thenByDescending { it.lastActiveMillis }
+            )
+        }
+
+    suspend fun killBackgroundProcess(packageName: String): Boolean = withContext(Dispatchers.IO) {
+        if (packageName.isBlank() || packageName == context.packageName) return@withContext false
+        val appInfo = runCatching { context.packageManager.getApplicationInfo(packageName, 0) }.getOrNull()
+            ?: return@withContext false
+        // Never force-stop or interfere with essential system processes
+        if ((appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0) {
+            return@withContext false
+        }
+        runCatching {
+            activityManager.killBackgroundProcesses(packageName)
+            true
+        }.getOrDefault(false)
     }
+
+    suspend fun optimizeMemory(eligiblePackages: List<String> = emptyList()): OptimizationResult =
+        withContext(Dispatchers.Default) {
+            val beforeRam = getRamSnapshot()
+            var closedCount = 0
+            for (pkg in eligiblePackages) {
+                if (killBackgroundProcess(pkg)) {
+                    closedCount++
+                }
+            }
+            val cacheFreed = cleanCacheCategories(
+                setOf(CacheCategoryType.INTERNAL_CACHE, CacheCategoryType.RESIDUAL_TEMP)
+            )
+            System.gc()
+            System.runFinalization()
+            val afterRam = getRamSnapshot()
+            val heapFreed = (beforeRam.appHeapUsedBytes - afterRam.appHeapUsedBytes).coerceAtLeast(0L)
+            val systemDelta = (afterRam.availableRamBytes - beforeRam.availableRamBytes).coerceAtLeast(0L)
+            val totalFreed = maxOf(cacheFreed + heapFreed, systemDelta)
+            val summaryMsg = buildString {
+                if (closedCount > 0) {
+                    append("Requested stop on $closedCount eligible background app(s) and trimmed heap")
+                } else {
+                    append("Runtime heap compacted and local app temp cache trimmed")
+                }
+                if (totalFreed > 0L) {
+                    append(" (${formatBytes(totalFreed)} delta).")
+                } else {
+                    append(". Android manages active system RAM automatically.")
+                }
+            }
+            OptimizationResult(
+                bytesFreed = totalFreed,
+                heapDeltaBytes = heapFreed,
+                message = summaryMsg,
+                beforeUsedBytes = beforeRam.usedRamBytes,
+                beforeAvailableBytes = beforeRam.availableRamBytes,
+                beforeUsedPercent = beforeRam.usedPercent,
+                afterUsedBytes = afterRam.usedRamBytes,
+                afterAvailableBytes = afterRam.availableRamBytes,
+                afterUsedPercent = afterRam.usedPercent,
+                closedProcessesCount = closedCount
+            )
+        }
 
     fun getCurrentBatterySnapshot(): BatterySnapshot {
         val stickyIntent = context.registerReceiver(

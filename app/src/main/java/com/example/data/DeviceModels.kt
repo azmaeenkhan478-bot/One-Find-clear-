@@ -188,10 +188,49 @@ data class ScanSummary(
     val lastScanTimeMillis: Long = 0L
 )
 
+data class BackgroundProcessEntry(
+    val packageName: String,
+    val appName: String,
+    val lastActiveMillis: Long,
+    val memoryBytes: Long,
+    val isMemoryMeasured: Boolean,
+    val isSystemEssential: Boolean,
+    val statusLabel: String
+)
+
+data class PendingRestartAudit(
+    val beforeUsedBytes: Long,
+    val beforeAvailableBytes: Long,
+    val beforeTotalBytes: Long,
+    val beforeUsedPercent: Float,
+    val bootUptimeAtTriggerMs: Long,
+    val triggeredAtMillis: Long
+)
+
+data class RestartOptimizationReport(
+    val beforeUsedBytes: Long,
+    val beforeAvailableBytes: Long,
+    val beforeTotalBytes: Long,
+    val beforeUsedPercent: Float,
+    val afterUsedBytes: Long,
+    val afterAvailableBytes: Long,
+    val afterUsedPercent: Float,
+    val triggeredAtMillis: Long,
+    val completedAtMillis: Long
+)
+
 data class OptimizationResult(
     val bytesFreed: Long,
     val heapDeltaBytes: Long,
-    val message: String
+    val message: String,
+    val beforeUsedBytes: Long = 0L,
+    val beforeAvailableBytes: Long = 0L,
+    val beforeUsedPercent: Float = 0f,
+    val afterUsedBytes: Long = 0L,
+    val afterAvailableBytes: Long = 0L,
+    val afterUsedPercent: Float = 0f,
+    val closedProcessesCount: Int = 0,
+    val timestampMillis: Long = System.currentTimeMillis()
 )
 
 fun formatBytes(bytes: Long): String {

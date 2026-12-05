@@ -39,6 +39,7 @@ class OneFindAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        activeInstance = java.lang.ref.WeakReference(this)
         CleaningOrchestrator.isServiceConnected = true
         floatingOverlay = FloatingCleaningOverlay(this) {
             CleaningOrchestrator.cancelSession()
@@ -56,6 +57,7 @@ class OneFindAccessibilityService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        activeInstance = null
         clearPendingRunnables()
         floatingOverlay?.hide()
         floatingOverlay = null
@@ -288,6 +290,13 @@ class OneFindAccessibilityService : AccessibilityService() {
     }
 
     companion object {
+        private var activeInstance: java.lang.ref.WeakReference<OneFindAccessibilityService>? = null
+
+        fun openSystemPowerMenu(): Boolean {
+            val service = activeInstance?.get() ?: return false
+            return service.performGlobalAction(GLOBAL_ACTION_POWER_DIALOG)
+        }
+
         fun isEnabled(context: Context): Boolean {
             val expectedComponent = "${context.packageName}/${OneFindAccessibilityService::class.java.name}"
             val enabledServices = Settings.Secure.getString(

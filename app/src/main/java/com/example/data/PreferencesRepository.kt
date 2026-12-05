@@ -21,12 +21,23 @@ private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(
     name = "one_find_clear_prefs"
 )
 
+data class PersistedChatRecord(
+    val id: Long,
+    val isUser: Boolean,
+    val text: String,
+    val attachmentLabel: String? = null
+)
+
 data class UserCleanerPreferences(
     val promptPreference: CleaningPromptPreference = CleaningPromptPreference.ASK_EVERY_TIME,
     val preferredMode: CleaningMode = CleaningMode.AUTOMATIC,
     val turboMode: Boolean = false,
     val proUnlocked: Boolean = true,
-    val cleaningHistory: List<CleaningHistoryRecord> = emptyList()
+    val cleaningHistory: List<CleaningHistoryRecord> = emptyList(),
+    val offlineChatHistory: List<PersistedChatRecord> = emptyList(),
+    val onlineChatHistory: List<PersistedChatRecord> = emptyList(),
+    val pendingRestartAudit: PendingRestartAudit? = null,
+    val lastRestartReport: RestartOptimizationReport? = null
 )
 
 class PreferencesRepository(private val context: Context) {
@@ -37,6 +48,10 @@ class PreferencesRepository(private val context: Context) {
         val TURBO_MODE = booleanPreferencesKey("turbo_mode")
         val PRO_UNLOCKED = booleanPreferencesKey("pro_unlocked")
         val HISTORY_JSON = stringPreferencesKey("cleaning_history_json")
+        val OFFLINE_CHAT_JSON = stringPreferencesKey("offline_chat_history_json")
+        val ONLINE_CHAT_JSON = stringPreferencesKey("online_chat_history_json")
+        val PENDING_RESTART_JSON = stringPreferencesKey("pending_restart_audit_json")
+        val LAST_RESTART_REPORT_JSON = stringPreferencesKey("last_restart_report_json")
     }
 
     val preferencesFlow: Flow<UserCleanerPreferences> = context.dataStore.data.map { prefs ->
@@ -53,14 +68,115 @@ class PreferencesRepository(private val context: Context) {
         val turbo = prefs[Keys.TURBO_MODE] ?: false
         val pro = prefs[Keys.PRO_UNLOCKED] ?: true
         val history = parseHistory(prefs[Keys.HISTORY_JSON].orEmpty())
+        val offlineChat = parseChatRecords(prefs[Keys.OFFLINE_CHAT_JSON].orEmpty())
+        val onlineChat = parseChatRecords(prefs[Keys.ONLINE_CHAT_JSON].orEmpty())
+        val pendingRestart = parsePendingRestart(prefs[Keys.PENDING_RESTART_JSON].orEmpty())
+        val lastReport = parseRestartReport(prefs[Keys.LAST_RESTART_REPORT_JSON].orEmpty())
 
         UserCleanerPreferences(
             promptPreference = promptPref,
             preferredMode = mode,
             turboMode = turbo,
             proUnlocked = pro,
-            cleaningHistory = history
+            cleaningHistory = history,
+            offlineChatHistory = offlineChat,
+            onlineChatHistory = onlineChat,
+            pendingRestartAudit = pendingRestart,
+            lastRestartReport = lastReport
         )
+    }
+
+    suspend fun savePendingRestartAudit(audit: PendingRestartAudit) {
+        val json = JSONObject().apply {
+            put("bUsed", audit.beforeUsedBytes)
+            put("bAvail", audit.beforeAvailableBytes)
+            put("bTotal", audit.beforeTotalBytes)
+            put("bPct", audit.beforeUsedPercent.toDouble())
+            put("boot", audit.bootUptimeAtTriggerMs)
+            put("ts", audit.triggeredAtMillis)
+        }.toString()
+        context.dataStore.edit { prefs ->
+            prefs[Keys.PENDING_RESTART_JSON] = json
+        }
+    }
+
+    suspend fun clearPendingRestartAudit() {
+        context.dataStore.edit { prefs ->
+            prefs.remove(Keys.PENDING_RESTART_JSON)
+        }
+    }
+
+    suspend fun completeRestartReport(report: RestartOptimizationReport) {
+        val json = JSONObject().apply {
+            put("bUsed", report.beforeUsedBytes)
+            put("bAvail", report.beforeAvailableBytes)
+            put("bTotal", report.beforeTotalBytes)
+            put("bPct", report.beforeUsedPercent.toDouble())
+            put("aUsed", report.afterUsedBytes)
+            put("aAvail", report.afterAvailableBytes)
+            put("aPct", report.afterUsedPercent.toDouble())
+            put("tStart", report.triggeredAtMillis)
+            put("tEnd", report.completedAtMillis)
+        }.toString()
+        context.dataStore.edit { prefs ->
+            prefs.remove(Keys.PENDING_RESTART_JSON)
+            prefs[Keys.LAST_RESTART_REPORT_JSON] = json
+        }
+    }
+
+    private fun parsePendingRestart(jsonStr: String): PendingRestartAudit? {
+        if (jsonStr.isBlank()) return null
+        return runCatching {
+            val obj = JSONObject(jsonStr)
+            PendingRestartAudit(
+                beforeUsedBytes = obj.getLong("bUsed"),
+                beforeAvailableBytes = obj.getLong("bAvail"),
+                beforeTotalBytes = obj.getLong("bTotal"),
+                beforeUsedPercent = obj.getDouble("bPct").toFloat(),
+                bootUptimeAtTriggerMs = obj.getLong("boot"),
+                triggeredAtMillis = obj.getLong("ts")
+            )
+        }.getOrNull()
+    }
+
+    private fun parseRestartReport(jsonStr: String): RestartOptimizationReport? {
+        if (jsonStr.isBlank()) return null
+        return runCatching {
+            val obj = JSONObject(jsonStr)
+            RestartOptimizationReport(
+                beforeUsedBytes = obj.getLong("bUsed"),
+                beforeAvailableBytes = obj.getLong("bAvail"),
+                beforeTotalBytes = obj.getLong("bTotal"),
+                beforeUsedPercent = obj.getDouble("bPct").toFloat(),
+                afterUsedBytes = obj.getLong("aUsed"),
+                afterAvailableBytes = obj.getLong("aAvail"),
+                afterUsedPercent = obj.getDouble("aPct").toFloat(),
+                triggeredAtMillis = obj.getLong("tStart"),
+                completedAtMillis = obj.getLong("tEnd")
+            )
+        }.getOrNull()
+    }
+
+    suspend fun saveChatHistory(isOnline: Boolean, records: List<PersistedChatRecord>) {
+        val trimmed = records.takeLast(35)
+        val serialized = serializeChatRecords(trimmed)
+        context.dataStore.edit { prefs ->
+            if (isOnline) {
+                prefs[Keys.ONLINE_CHAT_JSON] = serialized
+            } else {
+                prefs[Keys.OFFLINE_CHAT_JSON] = serialized
+            }
+        }
+    }
+
+    suspend fun clearChatHistory(isOnline: Boolean) {
+        context.dataStore.edit { prefs ->
+            if (isOnline) {
+                prefs.remove(Keys.ONLINE_CHAT_JSON)
+            } else {
+                prefs.remove(Keys.OFFLINE_CHAT_JSON)
+            }
+        }
     }
 
     suspend fun updateCleaningPreferences(
@@ -155,6 +271,37 @@ class PreferencesRepository(private val context: Context) {
                     put("bytes", rec.bytesFreed)
                     put("items", rec.itemsCount)
                     put("label", rec.label)
+                }
+            )
+        }
+        return arr.toString()
+    }
+
+    private fun parseChatRecords(jsonStr: String): List<PersistedChatRecord> {
+        if (jsonStr.isBlank()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(jsonStr)
+            (0 until arr.length()).mapNotNull { idx ->
+                val obj = arr.optJSONObject(idx) ?: return@mapNotNull null
+                PersistedChatRecord(
+                    id = obj.optLong("id", idx.toLong()),
+                    isUser = obj.optBoolean("u", false),
+                    text = obj.optString("t", ""),
+                    attachmentLabel = obj.optString("a", "").takeIf { it.isNotBlank() }
+                )
+            }.filter { it.text.isNotBlank() }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun serializeChatRecords(records: List<PersistedChatRecord>): String {
+        val arr = JSONArray()
+        records.forEach { rec ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", rec.id)
+                    put("u", rec.isUser)
+                    put("t", rec.text)
+                    rec.attachmentLabel?.let { put("a", it) }
                 }
             )
         }

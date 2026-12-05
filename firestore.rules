@@ -1,0 +1,86 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global fail-closed safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string &&
+             id.size() >= 1 &&
+             id.size() <= 128 &&
+             id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    // Bootstrapped authorized developer (Azmain Khan) with verified email guard
+    function isDeveloperAdmin() {
+      return isSignedIn() &&
+             'email' in request.auth.token &&
+             'email_verified' in request.auth.token &&
+             request.auth.token.email == 'azmaeenkhan478@gmail.com' &&
+             request.auth.token.email_verified == true;
+    }
+
+    function isValidFeedback(data) {
+      return data.userId is string &&
+             data.userId.size() >= 1 &&
+             data.userId.size() <= 128 &&
+             data.category in ['BUG_REPORT', 'FEATURE_REQUEST', 'SUGGESTIONS', 'OTHER'] &&
+             data.message is string &&
+             data.message.size() >= 3 &&
+             data.message.size() <= 2000 &&
+             data.status in ['OPEN', 'REVIEWED', 'RESOLVED'] &&
+             (!('name' in data) || (data.name is string && data.name.size() <= 80)) &&
+             (!('email' in data) || (data.email is string && data.email.size() <= 120)) &&
+             (!('deviceModel' in data) || (data.deviceModel is string && data.deviceModel.size() <= 80));
+    }
+
+    match /feedback/{feedbackId} {
+      allow get: if isSignedIn() &&
+                    isValidId(feedbackId) &&
+                    (isDeveloperAdmin() || existing().userId == request.auth.uid);
+
+      allow list: if isSignedIn() &&
+                     (isDeveloperAdmin() || resource.data.userId == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+                       isValidId(feedbackId) &&
+                       isValidFeedback(incoming()) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().status == 'OPEN' &&
+                       incoming().keys().hasAll(['userId', 'category', 'message', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'name', 'email', 'category', 'message', 'deviceModel', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().createdAt is timestamp &&
+                       incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time;
+
+      allow update: if isSignedIn() &&
+                       isValidId(feedbackId) &&
+                       isValidFeedback(incoming()) &&
+                       isDeveloperAdmin() &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+
+      allow delete: if isSignedIn() &&
+                       isValidId(feedbackId) &&
+                       (isDeveloperAdmin() || existing().userId == request.auth.uid);
+    }
+  }
+}

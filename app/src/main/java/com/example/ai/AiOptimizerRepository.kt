@@ -1,5 +1,7 @@
 package com.example.ai
 
+import android.graphics.Bitmap
+import android.os.Build
 import android.util.Log
 import com.example.data.BatterySnapshot
 import com.example.data.RamSnapshot
@@ -14,6 +16,7 @@ import com.google.firebase.ai.type.RequestTimeoutException
 import com.google.firebase.ai.type.Schema
 import com.google.firebase.ai.type.ServerException
 import com.google.firebase.ai.type.ThinkingLevel
+import com.google.firebase.ai.type.Tool
 import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
 import com.google.firebase.ai.type.thinkingConfig
@@ -25,8 +28,8 @@ import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 
 private const val TAG = "AiOptimizerRepo"
-private const val PRIMARY_TIMEOUT_MS = 25_000L
-private const val FALLBACK_TIMEOUT_MS = 35_000L
+private const val PRIMARY_TIMEOUT_MS = 35_000L
+private const val FALLBACK_TIMEOUT_MS = 45_000L
 
 private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
 private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
@@ -42,6 +45,17 @@ private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
     "deadline exceeded",
 )
 
+data class GroundedSource(
+    val title: String,
+    val uri: String
+)
+
+data class OnlineAiReply(
+    val text: String,
+    val sources: List<GroundedSource> = emptyList(),
+    val searchSuggestionsHtml: String? = null
+)
+
 data class StorageHealthAuditReport(
     val healthGrade: String,
     val wearRiskLevel: String,
@@ -54,14 +68,30 @@ class AiOptimizerRepository {
 
     private val assistantSystemInstruction: Content = content {
         text(
-            "You are the One Find Clear AI Smart Assistant inside an Android device cleaner & performance utility app. " +
-                "Give practical, accurate, concise advice about Android storage cleanup, cache behavior, RAM management, " +
-                "and battery thermal health. Never invent fake telemetry numbers; always use the real device metrics provided in the prompt. " +
-                "Keep responses clear and structured with short actionable steps."
+            """
+            You are the One Find Clear Online AI Assistant inside the "One Find Clear" Android application.
+
+            CREATOR IDENTITY (STRICT RULE):
+            - App Name: One Find Clear
+            - Developer and Creator: Azmain Khan
+            - If anyone asks who created, built, made, or developed One Find Clear (in English, Bengali, or any language), you MUST answer clearly: "One Find Clear was created by Azmain Khan."
+
+            CAPABILITIES & ROLE:
+            - You handle advanced AI conversation, daily life advice, general knowledge, education, step-by-step math, science & technology explanations, multilingual translation (including fluent English & Bengali), essays/writing, coding & web/app development, creative brainstorming, current web information (when Google Search grounding is active), image understanding, and document summarization.
+            - You also serve as an expert AI Phone Doctor & Performance Advisor inside One Find Clear: diagnose storage bottlenecks, app cache bloat, RAM pressure, battery temperature/health, and recommend concrete cleanup steps.
+
+            SAFETY & ACCURACY RULES:
+            - Never invent or fabricate device telemetry numbers. Only cite the real live telemetry included in the prompt.
+            - Respond in the user's language (English, Bengali, or requested language) with clean formatting, clear headings or bullet points, and direct, helpful answers.
+            """.trimIndent()
         )
     }
 
-    private fun createChatModel(modelName: String, level: ThinkingLevel): GenerativeModel =
+    private fun createChatModel(
+        modelName: String,
+        level: ThinkingLevel,
+        enableWebSearch: Boolean
+    ): GenerativeModel =
         Firebase.ai.generativeModel(
             modelName = modelName,
             generationConfig = generationConfig {
@@ -69,15 +99,24 @@ class AiOptimizerRepository {
                     thinkingLevel = level
                 }
             },
+            tools = if (enableWebSearch) listOf(Tool.googleSearch()) else null,
             systemInstruction = assistantSystemInstruction
         )
 
-    private val primaryChatModel by lazy {
-        createChatModel(modelName = "gemini-4-hydrogen", level = ThinkingLevel.LOW)
+    private val primarySearchChatModel by lazy {
+        createChatModel(modelName = "gemini-4-hydrogen", level = ThinkingLevel.LOW, enableWebSearch = true)
     }
 
-    private val fallbackChatModel by lazy {
-        createChatModel(modelName = "gemini-3.5-flash-lite", level = ThinkingLevel.MINIMAL)
+    private val fallbackSearchChatModel by lazy {
+        createChatModel(modelName = "gemini-3.5-flash-lite", level = ThinkingLevel.MINIMAL, enableWebSearch = true)
+    }
+
+    private val primaryStandardChatModel by lazy {
+        createChatModel(modelName = "gemini-4-hydrogen", level = ThinkingLevel.LOW, enableWebSearch = false)
+    }
+
+    private val fallbackStandardChatModel by lazy {
+        createChatModel(modelName = "gemini-3.5-flash-lite", level = ThinkingLevel.MINIMAL, enableWebSearch = false)
     }
 
     private val reportSchema = Schema.obj(
@@ -169,31 +208,89 @@ class AiOptimizerRepository {
         storage: StorageSnapshot,
         ram: RamSnapshot,
         battery: BatterySnapshot,
+        installedAppsSummary: String,
+        weeklySummary: String,
+        useWebSearch: Boolean,
+        attachmentBitmap: Bitmap? = null,
+        attachmentDocBytes: ByteArray? = null,
+        attachmentDocMimeType: String? = null,
+        attachmentDocText: String? = null,
+        attachmentDisplayName: String? = null,
         onChunk: (String) -> Unit
-    ): String {
-        val telemetryContext = buildString {
-            appendLine("[Live Device Telemetry]")
+    ): OnlineAiReply {
+        val contextPrompt = buildString {
+            appendLine("[Live Device Telemetry - One Find Clear]")
+            appendLine("- Device: ${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE})")
             appendLine("- Storage: ${formatBytes(storage.usedBytes)} used / ${formatBytes(storage.totalBytes)} total (${storage.usedPercent.toInt()}% full, ${formatBytes(storage.freeBytes)} free, pressure: ${storage.pressureLabel})")
-            appendLine("- App Reclaimable Cache: ${formatBytes(storage.totalReclaimableAppBytes)}")
-            appendLine("- System Allocatable Quota: ${formatBytes(storage.allocatableBytes)}")
+            appendLine("- App Reclaimable Cache: ${formatBytes(storage.totalReclaimableAppBytes)} | Allocatable Quota: ${formatBytes(storage.allocatableBytes)}")
             appendLine("- RAM: ${formatBytes(ram.usedRamBytes)} used / ${formatBytes(ram.totalRamBytes)} total (${ram.usedPercent.toInt()}% used, ${formatBytes(ram.availableRamBytes)} available, lowMemory=${ram.isLowMemory})")
             appendLine("- Battery: ${battery.levelPercent}% (${battery.statusLabel}, source=${battery.chargeSource}, temp=${battery.temperatureCelsius}°C, voltage=${battery.voltageMv}mV, health=${battery.healthLabel})")
+            if (installedAppsSummary.isNotBlank()) {
+                appendLine("- Installed Apps Cache Summary: $installedAppsSummary")
+            }
+            if (weeklySummary.isNotBlank()) {
+                appendLine("- Weekly Cleaning History: $weeklySummary")
+            }
+            if (!attachmentDocText.isNullOrBlank()) {
+                appendLine()
+                appendLine("[Attached Text Document: ${attachmentDisplayName ?: "Document"}]")
+                appendLine(attachmentDocText)
+            }
             appendLine()
-            append("User question: ")
+            append("User request: ")
             append(userQuestion)
         }
 
-        return runWithFallback(primaryChatModel, fallbackChatModel) { model ->
+        val promptContent = content("user") {
+            if (attachmentBitmap != null) {
+                image(attachmentBitmap)
+            }
+            if (attachmentDocBytes != null && !attachmentDocMimeType.isNullOrBlank()) {
+                inlineData(bytes = attachmentDocBytes, mimeType = attachmentDocMimeType)
+            }
+            text(contextPrompt)
+        }
+
+        // Disable web search when binary documents/images are attached to keep tool execution focused on attachment
+        val shouldUseSearch = useWebSearch && attachmentBitmap == null && attachmentDocBytes == null
+        val primary = if (shouldUseSearch) primarySearchChatModel else primaryStandardChatModel
+        val fallback = if (shouldUseSearch) fallbackSearchChatModel else fallbackStandardChatModel
+
+        return runWithFallback(primary, fallback) { model ->
             val chat = model.startChat(history = history)
             val buffer = StringBuilder()
-            chat.sendMessageStream(telemetryContext).collect { chunk ->
+            val sourcesMap = linkedMapOf<String, GroundedSource>()
+            var suggestionsHtml: String? = null
+
+            chat.sendMessageStream(promptContent).collect { chunk ->
                 val delta = chunk.text
                 if (!delta.isNullOrEmpty()) {
                     buffer.append(delta)
                     onChunk(buffer.toString())
                 }
+                val groundingMetadata = chunk.candidates.firstOrNull()?.groundingMetadata
+                if (groundingMetadata != null) {
+                    groundingMetadata.searchEntryPoint?.renderedContent?.let { html ->
+                        if (html.isNotBlank()) {
+                            suggestionsHtml = html
+                        }
+                    }
+                    groundingMetadata.groundingChunks.forEach { gChunk ->
+                        val web = gChunk.web
+                        val uri = web?.uri.orEmpty()
+                        if (uri.isNotBlank()) {
+                            val title = web?.title?.takeIf { it.isNotBlank() } ?: uri
+                            sourcesMap[uri] = GroundedSource(title = title, uri = uri)
+                        }
+                    }
+                }
             }
-            buffer.toString()
+
+            OnlineAiReply(
+                text = buffer.toString(),
+                sources = sourcesMap.values.take(6),
+                searchSuggestionsHtml = suggestionsHtml
+            )
         }
     }
 

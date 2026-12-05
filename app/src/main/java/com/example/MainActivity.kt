@@ -367,7 +367,14 @@ fun OneFindClearApp(
                                 onOpenScannedFiles = {
                                     toolboxTab = ToolboxSubTab.LARGE_FILES
                                     navigateToTab(AppRoutes.TOOLBOX)
-                                }
+                                },
+                                onRefreshBackgroundApps = viewModel::refreshBackgroundApps,
+                                onStopBackgroundApp = viewModel::stopBackgroundApp,
+                                onRequestRestartPhone = viewModel::requestRestartPhone,
+                                onConfirmRestartAndOptimize = viewModel::confirmRestartAndOptimize,
+                                onCancelRestartDialog = viewModel::cancelRestartDialog,
+                                onCancelPendingRestart = viewModel::cancelPendingRestart,
+                                onDismissRestartNotice = viewModel::dismissRestartNotice
                             )
                         }
 
@@ -391,6 +398,15 @@ fun OneFindClearApp(
                                 uiState = uiState,
                                 selectedSubTab = proSubTab,
                                 onSelectSubTab = { proSubTab = it },
+                                onSwitchAiMode = viewModel::switchAiMode,
+                                onToggleWebSearch = viewModel::setOnlineWebSearchEnabled,
+                                onToggleVoiceReplies = viewModel::toggleVoiceReplies,
+                                onStartVoiceInput = { viewModel.startVoiceInput() },
+                                onStopVoiceInput = viewModel::stopVoiceInput,
+                                onAttachImageUri = viewModel::attachImageUri,
+                                onAttachDocumentUri = viewModel::attachDocumentUri,
+                                onClearAttachment = viewModel::clearAttachment,
+                                onClearChat = viewModel::clearCurrentChat,
                                 onSendMessage = viewModel::sendAssistantMessage,
                                 onGenerateStorageAudit = viewModel::generateStorageHealthAudit,
                                 onNavigateToDeepCleaner = {

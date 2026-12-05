@@ -1,9 +1,9 @@
 package com.example.ui.screens
 
+import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,12 +19,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
@@ -33,17 +30,13 @@ import androidx.compose.material.icons.filled.SdStorage
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material.icons.filled.WorkspacePremium
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -51,11 +44,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -69,8 +57,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.formatBytes
-import com.example.ui.AiAssistantUiState
-import com.example.ui.ChatMessage
+import com.example.ui.AiMode
 import com.example.ui.DeviceUiState
 import com.example.ui.StorageAuditUiState
 import com.example.ui.components.ProBadge
@@ -90,6 +77,15 @@ fun ProSuiteScreen(
     uiState: DeviceUiState,
     selectedSubTab: ProSubTab,
     onSelectSubTab: (ProSubTab) -> Unit,
+    onSwitchAiMode: (AiMode) -> Unit,
+    onToggleWebSearch: (Boolean) -> Unit,
+    onToggleVoiceReplies: () -> Unit,
+    onStartVoiceInput: () -> Unit,
+    onStopVoiceInput: () -> Unit,
+    onAttachImageUri: (Uri) -> Unit,
+    onAttachDocumentUri: (Uri) -> Unit,
+    onClearAttachment: () -> Unit,
+    onClearChat: () -> Unit,
     onSendMessage: (String) -> Unit,
     onGenerateStorageAudit: () -> Unit,
     onNavigateToDeepCleaner: () -> Unit,
@@ -113,7 +109,7 @@ fun ProSuiteScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(94.dp)
+                        .height(78.dp)
                 ) {
                     Image(
                         painter = painterResource(id = R.drawable.pro_ai_banner_1796390507752),
@@ -133,22 +129,22 @@ fun ProSuiteScreen(
                                     )
                                 )
                             )
-                            .padding(14.dp)
+                            .padding(horizontal = 14.dp, vertical = 10.dp)
                     ) {
                         Column(modifier = Modifier.align(Alignment.CenterStart)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    text = "One Find Clear",
+                                    text = "One Find Clear AI",
                                     style = MaterialTheme.typography.titleLarge,
                                     color = Color.White
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 ProBadge(text = if (uiState.preferences.proUnlocked) "FULL PRO" else "PREVIEW")
                             }
-                            Spacer(modifier = Modifier.height(3.dp))
+                            Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = "AI Smart Assistant • Storage Health Report • Full Version",
-                                style = MaterialTheme.typography.bodyMedium,
+                                text = "Dual Offline & Online AI • Phone Doctor • Health Audit",
+                                style = MaterialTheme.typography.bodySmall,
                                 color = Color(0xFFD6E4FF)
                             )
                         }
@@ -156,7 +152,7 @@ fun ProSuiteScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
             SingleChoiceSegmentedButtonRow(
                 modifier = Modifier
@@ -189,11 +185,20 @@ fun ProSuiteScreen(
                 ) { Text("Full Pro") }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
             when (selectedSubTab) {
-                ProSubTab.ASSISTANT -> AiSmartAssistantContent(
+                ProSubTab.ASSISTANT -> AiDualAssistantSection(
                     uiState = uiState,
+                    onSwitchAiMode = onSwitchAiMode,
+                    onToggleWebSearch = onToggleWebSearch,
+                    onToggleVoiceReplies = onToggleVoiceReplies,
+                    onStartVoiceInput = onStartVoiceInput,
+                    onStopVoiceInput = onStopVoiceInput,
+                    onAttachImageUri = onAttachImageUri,
+                    onAttachDocumentUri = onAttachDocumentUri,
+                    onClearAttachment = onClearAttachment,
+                    onClearChat = onClearChat,
                     onSendMessage = onSendMessage,
                     modifier = Modifier.weight(1f)
                 )
@@ -299,191 +304,6 @@ private fun UpgradeFullVersionContent(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun AiSmartAssistantContent(
-    uiState: DeviceUiState,
-    onSendMessage: (String) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    var inputText by remember { mutableStateOf("") }
-    val listState = rememberLazyListState()
-    val isBusy = uiState.aiAssistantState is AiAssistantUiState.Loading ||
-        uiState.aiAssistantState is AiAssistantUiState.Streaming
-
-    LaunchedEffect(uiState.chatMessages.size, uiState.chatMessages.lastOrNull()?.text?.length) {
-        if (uiState.chatMessages.isNotEmpty()) {
-            listState.animateScrollToItem(uiState.chatMessages.lastIndex)
-        }
-    }
-
-    val quickPrompts = listOf(
-        "Why is my storage filling up?",
-        "How can I lower battery temperature?",
-        "Best way to free RAM for gaming?",
-        "Summarize my current device health"
-    )
-
-    Column(modifier = modifier.fillMaxWidth()) {
-        LazyColumn(
-            state = listState,
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = PaddingValues(bottom = 8.dp)
-        ) {
-            items(uiState.chatMessages, key = { it.id }) { msg ->
-                ChatBubble(message = msg)
-            }
-        }
-
-        if (uiState.aiAssistantState is AiAssistantUiState.Error) {
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 6.dp),
-                shape = MaterialTheme.shapes.medium,
-                color = DangerCoral.copy(alpha = 0.14f),
-                border = BorderStroke(1.dp, DangerCoral.copy(alpha = 0.45f))
-            ) {
-                Row(
-                    modifier = Modifier.padding(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.ErrorOutline,
-                        contentDescription = "AI Error",
-                        tint = DangerCoral,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = uiState.aiAssistantState.message,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = DangerCoral
-                    )
-                }
-            }
-        }
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            quickPrompts.forEach { prompt ->
-                AssistChip(
-                    onClick = { if (!isBusy) onSendMessage(prompt) },
-                    label = { Text(prompt, style = MaterialTheme.typography.bodyMedium) }
-                )
-            }
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            OutlinedTextField(
-                value = inputText,
-                onValueChange = { inputText = it },
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("ai_chat_input"),
-                placeholder = { Text("Ask AI Smart Assistant...") },
-                shape = MaterialTheme.shapes.large,
-                maxLines = 3,
-                enabled = !isBusy
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            IconButton(
-                onClick = {
-                    val toSend = inputText
-                    inputText = ""
-                    onSendMessage(toSend)
-                },
-                enabled = !isBusy && inputText.isNotBlank(),
-                modifier = Modifier
-                    .size(50.dp)
-                    .testTag("ai_chat_send_button"),
-                colors = IconButtonDefaults.filledIconButtonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
-                )
-            ) {
-                if (isBusy) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(20.dp),
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.onPrimary
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.Send,
-                        contentDescription = "Send Message"
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ChatBubble(message: ChatMessage) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = if (message.isUser) Arrangement.End else Arrangement.Start
-    ) {
-        Surface(
-            modifier = Modifier.widthIn(max = 310.dp),
-            shape = RoundedCornerShape(
-                topStart = 18.dp,
-                topEnd = 18.dp,
-                bottomStart = if (message.isUser) 18.dp else 4.dp,
-                bottomEnd = if (message.isUser) 4.dp else 18.dp
-            ),
-            color = if (message.isUser) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                MaterialTheme.colorScheme.surface
-            },
-            border = if (message.isUser) {
-                null
-            } else {
-                BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
-            }
-        ) {
-            Column(modifier = Modifier.padding(12.dp)) {
-                if (message.isStreaming && message.text.isBlank()) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(14.dp),
-                            strokeWidth = 2.dp
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Analyzing telemetry...",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                } else {
-                    Text(
-                        text = message.text,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = if (message.isUser) {
-                            MaterialTheme.colorScheme.onPrimary
-                        } else {
-                            MaterialTheme.colorScheme.onSurface
-                        }
-                    )
                 }
             }
         }

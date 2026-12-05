@@ -3,7 +3,6 @@ package com.example.ui.screens
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -45,6 +44,7 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,9 +52,17 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.data.formatBytes
 import com.example.ui.DeviceUiState
+import com.example.ui.components.BackgroundAppManagerCard
+import com.example.ui.components.BeforeAfterRamCard
+import com.example.ui.components.FeedbackSection
 import com.example.ui.components.RamMonitorSparkline
+import com.example.ui.components.RestartConfirmationDialog
+import com.example.ui.components.RestartOptimizeCard
 import com.example.ui.components.SectionHeader
 import com.example.ui.theme.CyanElectric
 import com.example.ui.theme.DangerCoral
@@ -76,11 +84,43 @@ fun RamAndBatteryScreen(
     onScanSdFolder: (Uri) -> Unit,
     onOpenCacheCleaner: () -> Unit,
     onOpenScannedFiles: () -> Unit = {},
+    onRefreshBackgroundApps: () -> Unit = {},
+    onStopBackgroundApp: (String) -> Unit = {},
+    onRequestRestartPhone: () -> Unit = {},
+    onConfirmRestartAndOptimize: (() -> Unit) -> Unit = {},
+    onCancelRestartDialog: () -> Unit = {},
+    onCancelPendingRestart: () -> Unit = {},
+    onDismissRestartNotice: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val ram = uiState.ram
     val battery = uiState.battery
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                onRefreshMetrics()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    if (uiState.showRestartConfirmDialog) {
+        RestartConfirmationDialog(
+            isAccessibilityEnabled = uiState.isAccessibilityEnabled,
+            onConfirmRestartAndOptimize = {
+                onConfirmRestartAndOptimize {
+                    runCatching {
+                        context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                    }
+                }
+            },
+            onCancel = onCancelRestartDialog
+        )
+    }
 
     Column(
         modifier = modifier.fillMaxSize(),
@@ -154,17 +194,17 @@ fun RamAndBatteryScreen(
                         .weight(1f)
                         .widthIn(max = 680.dp)
                         .fillMaxWidth(),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 28.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     item {
                         SectionHeader(
                             title = "RAM Optimization",
-                            subtitle = "Live RAM usage monitor & heap compaction",
+                            subtitle = "Live RAM usage, background process control & restart optimization",
                             trailing = {
                                 OutlinedButton(
                                     onClick = onRefreshMetrics,
-                                    modifier = Modifier.height(40.dp)
+                                    modifier = Modifier.height(48.dp)
                                 ) {
                                     Text("Refresh")
                                 }
@@ -296,31 +336,19 @@ fun RamAndBatteryScreen(
                                         )
                                     }
                                     Spacer(modifier = Modifier.width(8.dp))
-                                    Text(if (uiState.isOptimizingRam) "Optimizing Memory..." else "Optimize RAM")
-                                }
-
-                                AnimatedVisibility(visible = uiState.lastRamOptimization != null) {
-                                    Surface(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(top = 12.dp),
-                                        shape = MaterialTheme.shapes.medium,
-                                        color = MaterialTheme.colorScheme.secondaryContainer
-                                    ) {
-                                        Text(
-                                            text = uiState.lastRamOptimization?.message.orEmpty(),
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                            modifier = Modifier.padding(12.dp)
-                                        )
-                                    }
+                                    Text(if (uiState.isOptimizingRam) "Optimizing Memory..." else "Quick RAM Optimization")
                                 }
                             }
                         }
                     }
 
+                    uiState.lastRamOptimization?.let { optResult ->
+                        item {
+                            BeforeAfterRamCard(result = optResult)
+                        }
+                    }
+
                     item {
-                        // Real-time RAM Usage Monitor Sparkline Card
                         Card(
                             shape = MaterialTheme.shapes.large,
                             colors = CardDefaults.cardColors(
@@ -364,6 +392,37 @@ fun RamAndBatteryScreen(
                                 }
                             }
                         }
+                    }
+
+                    item {
+                        BackgroundAppManagerCard(
+                            processes = uiState.backgroundProcesses,
+                            isLoading = uiState.isLoadingBackgroundApps,
+                            hasUsageAccess = uiState.hasUsageAccess,
+                            onRefreshApps = onRefreshBackgroundApps,
+                            onStopApp = onStopBackgroundApp,
+                            onRequestUsageAccess = {
+                                runCatching {
+                                    context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+                                }
+                            }
+                        )
+                    }
+
+                    item {
+                        RestartOptimizeCard(
+                            pendingAudit = uiState.preferences.pendingRestartAudit,
+                            lastReport = uiState.preferences.lastRestartReport,
+                            noticeMessage = uiState.restartNoticeMessage,
+                            onRequestRestart = onRequestRestartPhone,
+                            onCancelPendingRestart = onCancelPendingRestart,
+                            onDismissNotice = onDismissRestartNotice
+                        )
+                    }
+
+                    item {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        FeedbackSection()
                     }
                 }
             }
