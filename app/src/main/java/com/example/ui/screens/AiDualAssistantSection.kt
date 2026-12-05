@@ -1,10 +1,11 @@
 package com.example.ui.screens
 
-import android.Manifest
 import android.annotation.SuppressLint
-import android.content.pm.PackageManager
+import android.app.Activity
+import android.content.Intent
 import android.graphics.Color as AndroidColor
 import android.net.Uri
+import android.speech.RecognizerIntent
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -92,7 +93,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.core.content.ContextCompat
 import com.example.ai.GroundedSource
 import com.example.ui.AiAssistantUiState
 import com.example.ui.AiAttachment
@@ -110,8 +110,8 @@ fun AiDualAssistantSection(
     onSwitchAiMode: (AiMode) -> Unit,
     onToggleWebSearch: (Boolean) -> Unit,
     onToggleVoiceReplies: () -> Unit,
-    onStartVoiceInput: () -> Unit,
-    onStopVoiceInput: () -> Unit,
+    onCreateVoiceInputIntent: () -> Intent,
+    onVoiceInputError: (String) -> Unit,
     onAttachImageUri: (Uri) -> Unit,
     onAttachDocumentUri: (Uri) -> Unit,
     onClearAttachment: () -> Unit,
@@ -119,18 +119,24 @@ fun AiDualAssistantSection(
     onSendMessage: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
     var inputText by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
     val isBusy = uiState.aiAssistantState is AiAssistantUiState.Loading ||
         uiState.aiAssistantState is AiAssistantUiState.Streaming
     val isOfflineMode = uiState.activeAiMode == AiMode.OFFLINE
 
-    val audioPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted) {
-            onStartVoiceInput()
+    val voiceRecognitionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { activityResult ->
+        if (activityResult.resultCode == Activity.RESULT_OK) {
+            val transcript = activityResult.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()
+                ?.trim()
+                .orEmpty()
+            if (transcript.isNotEmpty()) {
+                onSendMessage(transcript)
+            }
         }
     }
 
@@ -551,18 +557,10 @@ fun AiDualAssistantSection(
 
             IconButton(
                 onClick = {
-                    if (uiState.voiceState.isListening) {
-                        onStopVoiceInput()
-                    } else {
-                        val granted = ContextCompat.checkSelfPermission(
-                            context,
-                            Manifest.permission.RECORD_AUDIO
-                        ) == PackageManager.PERMISSION_GRANTED
-                        if (granted) {
-                            onStartVoiceInput()
-                        } else {
-                            audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                        }
+                    runCatching {
+                        voiceRecognitionLauncher.launch(onCreateVoiceInputIntent())
+                    }.onFailure {
+                        onVoiceInputError("Voice speech recognition service is unavailable on this device.")
                     }
                 },
                 enabled = !isBusy,
@@ -570,12 +568,12 @@ fun AiDualAssistantSection(
                     .size(44.dp)
                     .testTag("ai_voice_input_button"),
                 colors = IconButtonDefaults.iconButtonColors(
-                    contentColor = if (uiState.voiceState.isListening) DangerCoral else EmeraldMint
+                    contentColor = EmeraldMint
                 )
             ) {
                 Icon(
-                    imageVector = if (uiState.voiceState.isListening) Icons.Default.Stop else Icons.Default.Mic,
-                    contentDescription = if (uiState.voiceState.isListening) "Stop Listening" else "Voice Input"
+                    imageVector = Icons.Default.Mic,
+                    contentDescription = "Voice Input"
                 )
             }
 

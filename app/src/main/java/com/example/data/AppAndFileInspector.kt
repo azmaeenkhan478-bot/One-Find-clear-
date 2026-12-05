@@ -1,7 +1,5 @@
 package com.example.data
 
-import android.app.AppOpsManager
-import android.app.usage.StorageStatsManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
@@ -10,8 +8,6 @@ import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
-import android.os.Process
-import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import kotlinx.coroutines.Dispatchers
@@ -23,33 +19,7 @@ class AppAndFileInspector(private val context: Context) {
 
     private val packageManager: PackageManager = context.packageManager
 
-    fun hasUsageStatsPermission(): Boolean {
-        val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
-        val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            appOps.unsafeCheckOpNoThrow(
-                AppOpsManager.OPSTR_GET_USAGE_STATS,
-                Process.myUid(),
-                context.packageName
-            )
-        } else {
-            @Suppress("DEPRECATION")
-            appOps.checkOpNoThrow(
-                AppOpsManager.OPSTR_GET_USAGE_STATS,
-                Process.myUid(),
-                context.packageName
-            )
-        }
-        return mode == AppOpsManager.MODE_ALLOWED
-    }
-
     suspend fun loadInstalledApps(): List<InstalledAppEntry> = withContext(Dispatchers.IO) {
-        val usageGranted = hasUsageStatsPermission()
-        val storageStatsManager = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && usageGranted) {
-            context.getSystemService(Context.STORAGE_STATS_SERVICE) as? StorageStatsManager
-        } else {
-            null
-        }
-
         val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val resolvedList = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             packageManager.queryIntentActivities(
@@ -79,22 +49,6 @@ class AppAndFileInspector(private val context: Context) {
                 val label = packageManager.getApplicationLabel(appInfo).toString()
                 val apkBytes = runCatching { File(appInfo.sourceDir).length() }.getOrDefault(0L)
 
-                var cacheBytes = 0L
-                var dataBytes = 0L
-                var isCacheKnown = false
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && storageStatsManager != null) {
-                    runCatching {
-                        val stats = storageStatsManager.queryStatsForPackage(
-                            appInfo.storageUuid,
-                            pkg,
-                            Process.myUserHandle()
-                        )
-                        cacheBytes = stats.cacheBytes
-                        dataBytes = stats.dataBytes
-                        isCacheKnown = true
-                    }
-                }
-
                 val sensitivePerms = extractGrantedSensitivePermissions(pkgInfo)
                 val groupName = mapAppGroup(appInfo)
 
@@ -103,29 +57,23 @@ class AppAndFileInspector(private val context: Context) {
                     appName = label,
                     versionName = pkgInfo.versionName ?: "1.0",
                     apkSizeBytes = apkBytes,
-                    cacheBytes = cacheBytes,
-                    dataBytes = dataBytes,
-                    isCacheKnown = isCacheKnown,
+                    cacheBytes = 0L,
+                    dataBytes = 0L,
+                    isCacheKnown = false,
                     appGroup = groupName,
                     grantedSensitivePermissions = sensitivePerms,
                     lastUpdatedMillis = pkgInfo.lastUpdateTime,
-                    isSelected = cacheBytes > 0L
+                    isSelected = false
                 )
             }.getOrNull()
         }
 
-        if (usageGranted) {
-            entries.sortedByDescending { it.cacheBytes }
-        } else {
-            entries.sortedByDescending { it.apkSizeBytes }
-        }
+        entries.sortedByDescending { it.apkSizeBytes }
     }
 
     suspend fun loadDefaultHandlers(): List<DefaultHandlerEntry> = withContext(Dispatchers.IO) {
         val queries = listOf(
             "Web Browser" to Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com")),
-            "Phone Dialer" to Intent(Intent.ACTION_DIAL),
-            "SMS Messaging" to Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:")),
             "Home Launcher" to Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
             "Camera App" to Intent(MediaStore.ACTION_IMAGE_CAPTURE)
         )
@@ -263,7 +211,6 @@ class AppAndFileInspector(private val context: Context) {
                     if (read <= 0) break
                     digest.update(buffer, 0, read)
                     totalRead += read
-                    // Cap hashing at 50 MB per file to keep UI snappy
                     if (totalRead >= 50L * 1024L * 1024L) break
                 }
             } ?: return null

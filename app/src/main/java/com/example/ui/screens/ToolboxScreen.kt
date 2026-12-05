@@ -271,12 +271,12 @@ private fun AppManagerTabContent(
                             Icon(Icons.Default.Settings, contentDescription = "App Info", tint = CyanElectric)
                         }
                         IconButton(onClick = {
-                            val intent = Intent(Intent.ACTION_DELETE).apply {
+                            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
                                 data = Uri.fromParts("package", app.packageName, null)
                             }
                             runCatching { context.startActivity(intent) }
                         }) {
-                            Icon(Icons.Default.DeleteOutline, contentDescription = "Uninstall ${app.appName}", tint = WarningAmber)
+                            Icon(Icons.Default.DeleteOutline, contentDescription = "Manage or Uninstall ${app.appName}", tint = WarningAmber)
                         }
                     }
                 }

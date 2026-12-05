@@ -30,7 +30,7 @@ data class PersistedChatRecord(
 
 data class UserCleanerPreferences(
     val promptPreference: CleaningPromptPreference = CleaningPromptPreference.ASK_EVERY_TIME,
-    val preferredMode: CleaningMode = CleaningMode.AUTOMATIC,
+    val preferredMode: CleaningMode = CleaningMode.GUIDED,
     val turboMode: Boolean = false,
     val proUnlocked: Boolean = true,
     val cleaningHistory: List<CleaningHistoryRecord> = emptyList(),
@@ -62,8 +62,8 @@ class PreferencesRepository(private val context: Context) {
         }.getOrDefault(CleaningPromptPreference.ASK_EVERY_TIME)
 
         val mode = runCatching {
-            CleaningMode.valueOf(prefs[Keys.CLEANING_MODE] ?: CleaningMode.AUTOMATIC.name)
-        }.getOrDefault(CleaningMode.AUTOMATIC)
+            CleaningMode.valueOf(prefs[Keys.CLEANING_MODE] ?: CleaningMode.GUIDED.name)
+        }.getOrDefault(CleaningMode.GUIDED)
 
         val turbo = prefs[Keys.TURBO_MODE] ?: false
         val pro = prefs[Keys.PRO_UNLOCKED] ?: true

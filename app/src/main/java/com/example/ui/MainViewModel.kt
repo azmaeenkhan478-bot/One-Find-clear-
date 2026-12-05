@@ -33,11 +33,11 @@ import com.example.data.ScanSummary
 import com.example.data.StorageSnapshot
 import com.example.data.UserCleanerPreferences
 import com.example.data.formatBytes
+import android.content.Intent
 import com.example.service.CleaningMode
 import com.example.service.CleaningOrchestrator
 import com.example.service.CleaningPromptPreference
 import com.example.service.CleaningSessionState
-import com.example.service.OneFindAccessibilityService
 import com.google.firebase.ai.type.Content
 import com.google.firebase.ai.type.content
 import kotlinx.coroutines.CancellationException
@@ -77,10 +77,7 @@ data class DeviceUiState(
     val safStatusMessage: String? = null,
     val installedApps: List<InstalledAppEntry> = emptyList(),
     val isLoadingApps: Boolean = false,
-    val hasUsageAccess: Boolean = false,
-    val isAccessibilityEnabled: Boolean = false,
-    val largeCacheOnly: Boolean = false,
-    val showOnlyCachedApps: Boolean = true,
+    val largeAppsOnly: Boolean = false,
     val selectedAppGroup: String = "All",
     val defaultHandlers: List<DefaultHandlerEntry> = emptyList(),
     val duplicateGroups: List<DuplicateGroup> = emptyList(),
@@ -92,7 +89,6 @@ data class DeviceUiState(
     val cleaningSession: CleaningSessionState = CleaningSessionState(),
     val lastFinalReport: CleaningSessionState? = null,
     val showCleaningModeDialog: Boolean = false,
-    val showAccessibilityConsentDialog: Boolean = false,
     val activeAiMode: AiMode = AiMode.ONLINE,
     val isNetworkConnected: Boolean = true,
     val offlineChatMessages: List<ChatMessage> = AiChatDefaults.offlineWelcome(),
@@ -130,7 +126,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val onlineChatHistory = mutableListOf<Content>()
     private var hasHydratedSavedChats = false
     private var hasUserChosenAiMode = false
-    private var pendingAutoCleanAfterAccessibility = false
 
     private val _uiState = MutableStateFlow(
         DeviceUiState(
@@ -297,26 +292,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun refreshPermissionsStatus() {
-        val usageGranted = appInspector.hasUsageStatsPermission()
-        val accEnabled = OneFindAccessibilityService.isEnabled(getApplication())
-        val previousUsage = _uiState.value.hasUsageAccess
-        _uiState.update {
-            it.copy(
-                hasUsageAccess = usageGranted,
-                isAccessibilityEnabled = accEnabled
-            )
-        }
-        if (usageGranted && !previousUsage) {
-            refreshInstalledApps()
-        }
-        if (accEnabled && pendingAutoCleanAfterAccessibility) {
-            pendingAutoCleanAfterAccessibility = false
-            _uiState.update { it.copy(showAccessibilityConsentDialog = false) }
-            launchCleaningSession(CleaningMode.AUTOMATIC, _uiState.value.preferences.turboMode)
-        }
-    }
-
     fun refreshAllMetrics() {
         viewModelScope.launch {
             val storage = telemetryRepo.getStorageSnapshot()
@@ -324,8 +299,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val battery = telemetryRepo.getCurrentBatterySnapshot()
             val categories = telemetryRepo.getCacheCategories()
             val summary = telemetryRepo.computeHealthScore(storage, ram, battery)
-            val usageGranted = appInspector.hasUsageStatsPermission()
-            val accEnabled = OneFindAccessibilityService.isEnabled(getApplication())
             _uiState.update {
                 it.copy(
                     storage = storage,
@@ -333,9 +306,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     ramHistory = (it.ramHistory + ram.usedPercent).takeLast(20),
                     battery = battery,
                     cacheCategories = categories,
-                    scanSummary = summary,
-                    hasUsageAccess = usageGranted,
-                    isAccessibilityEnabled = accEnabled
+                    scanSummary = summary
                 )
             }
             refreshBackgroundApps()
@@ -346,15 +317,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun refreshInstalledApps() {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoadingApps = true) }
-            val usageGranted = appInspector.hasUsageStatsPermission()
-            val accEnabled = OneFindAccessibilityService.isEnabled(getApplication())
             val apps = appInspector.loadInstalledApps()
             _uiState.update {
                 it.copy(
                     installedApps = apps,
-                    isLoadingApps = false,
-                    hasUsageAccess = usageGranted,
-                    isAccessibilityEnabled = accEnabled
+                    isLoadingApps = false
                 )
             }
         }
@@ -464,7 +431,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val packageSet = packages.toSet()
         _uiState.update { state ->
             state.copy(
-                largeCacheOnly = false,
+                largeAppsOnly = false,
                 installedApps = state.installedApps.map { app ->
                     app.copy(isSelected = app.packageName in packageSet)
                 }
@@ -472,12 +439,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun setLargeCacheOnly(enabled: Boolean) {
-        _uiState.update { it.copy(largeCacheOnly = enabled) }
-    }
-
-    fun setShowOnlyCachedApps(enabled: Boolean) {
-        _uiState.update { it.copy(showOnlyCachedApps = enabled, largeCacheOnly = false) }
+    fun setLargeAppsOnly(enabled: Boolean) {
+        _uiState.update { it.copy(largeAppsOnly = enabled) }
     }
 
     fun selectAllMatchingApps(appsToSelect: Set<String>) {
@@ -532,13 +495,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val selected = _uiState.value.selectedInstalledApps
         if (selected.isEmpty()) return
 
-        if (mode == CleaningMode.AUTOMATIC && !OneFindAccessibilityService.isEnabled(getApplication())) {
-            pendingAutoCleanAfterAccessibility = true
-            _uiState.update { it.copy(showAccessibilityConsentDialog = true) }
-            return
-        }
-
-        pendingAutoCleanAfterAccessibility = false
         CleaningOrchestrator.startSession(
             packages = selected.map { it.packageName },
             appNames = selected.map { it.appName },
@@ -548,25 +504,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
-    fun dismissAccessibilityConsentDialog(cancelPending: Boolean = true) {
-        if (cancelPending) {
-            pendingAutoCleanAfterAccessibility = false
+    fun advanceGuidedCleaningStep(skipped: Boolean = false) {
+        val status = if (skipped) {
+            com.example.service.CleanedAppStatus.SKIPPED
+        } else {
+            com.example.service.CleanedAppStatus.MANUAL_DONE
         }
-        _uiState.update { it.copy(showAccessibilityConsentDialog = false) }
-    }
-
-    fun startManualFallbackFromConsent() {
-        pendingAutoCleanAfterAccessibility = false
-        _uiState.update { it.copy(showAccessibilityConsentDialog = false) }
-        launchCleaningSession(CleaningMode.MANUAL, _uiState.value.preferences.turboMode)
-    }
-
-    fun advanceManualCleaningStep() {
-        CleaningOrchestrator.advanceToNext(com.example.service.CleanedAppStatus.MANUAL_DONE)
+        CleaningOrchestrator.advanceToNext(status)
     }
 
     fun cancelCleaningSession() {
-        pendingAutoCleanAfterAccessibility = false
         CleaningOrchestrator.cancelSession()
     }
 
@@ -632,42 +579,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun refreshBackgroundApps() {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoadingBackgroundApps = true) }
-            val hasUsage = appInspector.hasUsageStatsPermission()
-            val apps = telemetryRepo.loadRunningBackgroundApps(hasUsage)
+            val apps = telemetryRepo.loadRunningBackgroundApps()
             _uiState.update {
                 it.copy(
                     backgroundProcesses = apps,
-                    isLoadingBackgroundApps = false,
-                    hasUsageAccess = hasUsage
-                )
-            }
-        }
-    }
-
-    fun stopBackgroundApp(packageName: String) {
-        viewModelScope.launch {
-            val beforeRam = telemetryRepo.getRamSnapshot()
-            val stopped = telemetryRepo.killBackgroundProcess(packageName)
-            delay(180L)
-            val afterRam = telemetryRepo.getRamSnapshot()
-            val hasUsage = appInspector.hasUsageStatsPermission()
-            val refreshedApps = telemetryRepo.loadRunningBackgroundApps(hasUsage)
-            val delta = (afterRam.availableRamBytes - beforeRam.availableRamBytes).coerceAtLeast(0L)
-            val msg = if (stopped) {
-                if (delta > 0L) {
-                    "Stopped eligible background process ($packageName) • ${formatBytes(delta)} delta."
-                } else {
-                    "Requested background stop for $packageName. Android retains cached pages until needed."
-                }
-            } else {
-                "Unable to stop protected or foreground process."
-            }
-            _uiState.update {
-                it.copy(
-                    ram = afterRam,
-                    ramHistory = (it.ramHistory + afterRam.usedPercent).takeLast(20),
-                    backgroundProcesses = refreshedApps,
-                    restartNoticeMessage = msg
+                    isLoadingBackgroundApps = false
                 )
             }
         }
@@ -677,21 +593,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _uiState.update { it.copy(isOptimizingRam = true, restartNoticeMessage = null) }
             delay(350)
-            val eligiblePackages = _uiState.value.backgroundProcesses
-                .filter { !it.isSystemEssential }
-                .map { it.packageName }
-            val result = telemetryRepo.optimizeMemory(eligiblePackages)
+            val result = telemetryRepo.optimizeMemory()
             if (result.bytesFreed > 0L) {
                 prefsRepo.recordCleaningSession(
                     bytesFreed = result.bytesFreed,
-                    itemsCount = maxOf(1, result.closedProcessesCount),
+                    itemsCount = 1,
                     label = "RAM Optimization"
                 )
             }
             val ram = telemetryRepo.getRamSnapshot()
             val storage = telemetryRepo.getStorageSnapshot()
-            val hasUsage = appInspector.hasUsageStatsPermission()
-            val refreshedApps = telemetryRepo.loadRunningBackgroundApps(hasUsage)
+            val refreshedApps = telemetryRepo.loadRunningBackgroundApps()
             val summary = telemetryRepo.computeHealthScore(storage, ram, _uiState.value.battery)
 
             _uiState.update {
@@ -732,20 +644,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun confirmRestartAndOptimize(onRequireAccessibilityPermission: () -> Unit) {
-        val accEnabled = OneFindAccessibilityService.isEnabled(getApplication())
-        if (!accEnabled) {
-            _uiState.update {
-                it.copy(
-                    showRestartConfirmDialog = false,
-                    isAccessibilityEnabled = false,
-                    restartNoticeMessage = "Enable One Find Clear Accessibility Service so it can open Android's system Power/Restart menu safely."
-                )
-            }
-            onRequireAccessibilityPermission()
-            return
-        }
-
+    fun confirmRestartAndOptimize() {
         viewModelScope.launch {
             val beforeRam = telemetryRepo.getRamSnapshot()
             val audit = PendingRestartAudit(
@@ -757,21 +656,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 triggeredAtMillis = System.currentTimeMillis()
             )
             prefsRepo.savePendingRestartAudit(audit)
-            _uiState.update { it.copy(showRestartConfirmDialog = false) }
-
-            val opened = OneFindAccessibilityService.openSystemPowerMenu()
-            if (!opened) {
-                _uiState.update {
-                    it.copy(
-                        restartNoticeMessage = "Could not open Power Menu automatically. Re-enable Accessibility Service or hold your device Power button to Restart."
-                    )
-                }
-            } else {
-                _uiState.update {
-                    it.copy(
-                        restartNoticeMessage = "System Power Menu opened. Tap Restart to complete Reboot & Optimize — RAM before/after will appear after reboot."
-                    )
-                }
+            _uiState.update {
+                it.copy(
+                    showRestartConfirmDialog = false,
+                    restartNoticeMessage = "Pre-restart RAM snapshot saved (${beforeRam.usedPercent.toInt()}% used). Hold your phone's Power button and tap Restart — your Before vs After RAM Report will appear automatically when you return."
+                )
             }
         }
     }
@@ -936,22 +825,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(isVoiceRepliesEnabled = next) }
     }
 
-    fun startVoiceInput(preferBengali: Boolean = false) {
+    fun createVoiceInputIntent(preferBengali: Boolean = false): Intent {
         val preferOffline = _uiState.value.activeAiMode == AiMode.OFFLINE || !_uiState.value.isNetworkConnected
-        voiceController.startListening(
+        return voiceController.createVoiceInputIntent(
             preferOffline = preferOffline,
-            preferBengali = preferBengali,
-            onFinalResult = { transcript ->
-                sendAssistantMessage(transcript)
-            },
-            onError = { errMsg ->
-                _uiState.update { it.copy(aiAssistantState = AiAssistantUiState.Error(errMsg)) }
-            }
+            preferBengali = preferBengali
         )
     }
 
-    fun stopVoiceInput() {
-        voiceController.stopListening()
+    fun reportVoiceInputError(message: String) {
+        _uiState.update { it.copy(aiAssistantState = AiAssistantUiState.Error(message)) }
     }
 
     fun attachImageUri(uri: Uri) {

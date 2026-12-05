@@ -85,9 +85,8 @@ fun RamAndBatteryScreen(
     onOpenCacheCleaner: () -> Unit,
     onOpenScannedFiles: () -> Unit = {},
     onRefreshBackgroundApps: () -> Unit = {},
-    onStopBackgroundApp: (String) -> Unit = {},
     onRequestRestartPhone: () -> Unit = {},
-    onConfirmRestartAndOptimize: (() -> Unit) -> Unit = {},
+    onConfirmRestartAndOptimize: () -> Unit = {},
     onCancelRestartDialog: () -> Unit = {},
     onCancelPendingRestart: () -> Unit = {},
     onDismissRestartNotice: () -> Unit = {},
@@ -110,14 +109,7 @@ fun RamAndBatteryScreen(
 
     if (uiState.showRestartConfirmDialog) {
         RestartConfirmationDialog(
-            isAccessibilityEnabled = uiState.isAccessibilityEnabled,
-            onConfirmRestartAndOptimize = {
-                onConfirmRestartAndOptimize {
-                    runCatching {
-                        context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                    }
-                }
-            },
+            onConfirmRestartAndOptimize = onConfirmRestartAndOptimize,
             onCancel = onCancelRestartDialog
         )
     }
@@ -398,13 +390,12 @@ fun RamAndBatteryScreen(
                         BackgroundAppManagerCard(
                             processes = uiState.backgroundProcesses,
                             isLoading = uiState.isLoadingBackgroundApps,
-                            hasUsageAccess = uiState.hasUsageAccess,
                             onRefreshApps = onRefreshBackgroundApps,
-                            onStopApp = onStopBackgroundApp,
-                            onRequestUsageAccess = {
-                                runCatching {
-                                    context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+                            onOpenAppInfo = { packageName ->
+                                val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                    data = Uri.fromParts("package", packageName, null)
                                 }
+                                runCatching { context.startActivity(intent) }
                             }
                         )
                     }

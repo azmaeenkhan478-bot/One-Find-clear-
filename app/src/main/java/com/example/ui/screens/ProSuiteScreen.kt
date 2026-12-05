@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -80,8 +81,8 @@ fun ProSuiteScreen(
     onSwitchAiMode: (AiMode) -> Unit,
     onToggleWebSearch: (Boolean) -> Unit,
     onToggleVoiceReplies: () -> Unit,
-    onStartVoiceInput: () -> Unit,
-    onStopVoiceInput: () -> Unit,
+    onCreateVoiceInputIntent: () -> Intent,
+    onVoiceInputError: (String) -> Unit,
     onAttachImageUri: (Uri) -> Unit,
     onAttachDocumentUri: (Uri) -> Unit,
     onClearAttachment: () -> Unit,
@@ -193,8 +194,8 @@ fun ProSuiteScreen(
                     onSwitchAiMode = onSwitchAiMode,
                     onToggleWebSearch = onToggleWebSearch,
                     onToggleVoiceReplies = onToggleVoiceReplies,
-                    onStartVoiceInput = onStartVoiceInput,
-                    onStopVoiceInput = onStopVoiceInput,
+                    onCreateVoiceInputIntent = onCreateVoiceInputIntent,
+                    onVoiceInputError = onVoiceInputError,
                     onAttachImageUri = onAttachImageUri,
                     onAttachDocumentUri = onAttachDocumentUri,
                     onClearAttachment = onClearAttachment,
@@ -231,7 +232,7 @@ private fun UpgradeFullVersionContent(
     val proBenefits = listOf(
         "AI Smart Assistant" to "Live streaming Gemini assistant aware of your storage, RAM & battery sensors.",
         "Storage Health Report" to "Structured AI storage wear & bottleneck audit with prioritized cleanup steps.",
-        "Turbo Auto-Clean Mode" to "High-speed Accessibility queue pacing & Weekly Cleaning Report history.",
+        "Fast Guided Clean Mode" to "Guided step-by-step cache queue pacing & Weekly Cleaning Report history.",
         "Zero-Ad Clean Experience" to "Clean, distraction-free Pro dashboard with full diagnostic visibility."
     )
 

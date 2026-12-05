@@ -109,7 +109,7 @@ fun DefaultsCleanerScreen(
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "See which apps handle links, calls, SMS, camera, or home screen by default and reset them in System Settings.",
+                                text = "See which apps handle links, camera, or home screen by default and reset them in System Settings.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -280,7 +280,7 @@ fun AppGroupsScreen(
                                     }
                                 }
                                 Text(
-                                    text = if (uiState.hasUsageAccess) formatBytes(totalCache) else "${apps.size}",
+                                    text = formatBytes(totalApk),
                                     style = MaterialTheme.typography.labelLarge,
                                     color = CyanElectric
                                 )
@@ -330,16 +330,16 @@ fun HelpGuideScreen(
 ) {
     val context = LocalContext.current
     val itemsList = listOf(
-        "Usage Access (Exact Cache Sizes)" to "Android isolates other apps' cache metrics behind Usage Access. Tap Grant inside Cache Cleaner to view exact per-app cache MB.",
-        "Automatic Mode (Accessibility Consent)" to "When enabled by you in System Settings, One Find Clear Auto Cleaner taps 'Storage & cache' and 'Clear cache' during active cleaning sessions. You can cancel anytime or switch to Manual Mode.",
-        "Manual Mode & Prompt Options" to "Manual Mode opens each selected app's System Info page so you stay in full control. Choose Ask Every Time or Don't Ask Again in the cleanup confirmation dialog.",
-        "SD Cleaner, Duplicates & Photos" to "Pick any folder (SD Card, Downloads, Pictures) using Android's Storage Access Framework—no broad risky storage permission required. Every deletion asks for your confirmation.",
-        "AI Smart Assistant & Health Report" to "Powered by Gemini via Firebase AI Logic. Reads your live device metrics to explain bottlenecks and suggest safe optimizations."
+        "Play Protect Safe • Zero Sensitive Permissions" to "One Find Clear uses only standard Android permissions (Internet & Network State). It never requests Accessibility Service, Usage Access, broad storage access, microphone, or package deletion permissions.",
+        "Guided Cache Cleaner" to "Select any installed apps in Smart Cache Cleaner and step through their official System App Info pages to clear app cache safely while tracking your session report.",
+        "Toolbox Sandbox & Storage Cleaner" to "Quickly clean One Find Clear's own cache & residual temp logs with one tap, or pick any folder (SD Card, Downloads, Pictures) via Android's Storage Access Framework.",
+        "RAM Optimizer & Post-Restart Audit" to "Compact app runtime heap memory, inspect active apps via System App Info, and record a pre-restart RAM snapshot to compare Before vs After reboot.",
+        "Dual Offline & Online AI Assistant" to "Chat offline anytime with local math, Bengali-English translation & telemetry tools, or switch to Online Gemini AI with Web Search, Photo Picker, and Document attachments."
     )
 
     Column(modifier = modifier.fillMaxSize()) {
         TopAppBar(
-            title = { Text("Help & Permissions Guide") },
+            title = { Text("Help & Privacy Guide") },
             navigationIcon = {
                 IconButton(onClick = onBack) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -365,48 +365,26 @@ fun HelpGuideScreen(
                         colors = CardDefaults.cardColors(
                             containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f)
                         ),
-                        border = BorderStroke(1.dp, CyanElectric.copy(alpha = 0.35f))
+                        border = BorderStroke(1.dp, EmeraldMint.copy(alpha = 0.45f))
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Default.Security, contentDescription = null, tint = EmeraldMint)
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text("Permission Status", style = MaterialTheme.typography.titleMedium)
+                                Text("Privacy & Permission Status", style = MaterialTheme.typography.titleMedium)
                             }
                             Spacer(modifier = Modifier.height(8.dp))
                             Text(
-                                text = "Usage Access: ${if (uiState.hasUsageAccess) "Granted" else "Not Granted"}",
+                                text = "Restricted / Sensitive Permissions: None Required",
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = if (uiState.hasUsageAccess) EmeraldMint else WarningAmber
+                                color = EmeraldMint
                             )
+                            Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "Accessibility Auto-Cleaner: ${if (uiState.isAccessibilityEnabled) "Enabled" else "Off (Optional)"}",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = if (uiState.isAccessibilityEnabled) EmeraldMint else MaterialTheme.colorScheme.onSurfaceVariant
+                                text = "All cleaning, file inspection, voice input, and photo picker tools run using standard, user-controlled Android system pickers and settings.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedButton(
-                                    onClick = {
-                                        runCatching {
-                                            context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
-                                        }
-                                    },
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Text("Usage Settings")
-                                }
-                                OutlinedButton(
-                                    onClick = {
-                                        runCatching {
-                                            context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                                        }
-                                    },
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Text("Accessibility")
-                                }
-                            }
                         }
                     }
                 }

@@ -106,6 +106,9 @@ data class InstalledAppEntry(
 ) {
     val isLargeCache: Boolean
         get() = cacheBytes >= 10L * 1024L * 1024L
+
+    val isLargeApp: Boolean
+        get() = apkSizeBytes >= 50L * 1024L * 1024L
 }
 
 data class DefaultHandlerEntry(

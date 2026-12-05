@@ -411,8 +411,10 @@ fun HomeHubScreen(
                         )
                         Text(
                             text = when {
-                                !uiState.hasUsageAccess -> "Grant Usage Access to unlock per-app cache MB sizing"
-                                largeCacheCount > 0 -> "$largeCacheCount Large Cache app(s) ready to clean (${formatBytes(cacheDisplayBytes)})"
+                                uiState.storage.totalReclaimableAppBytes > 0L ->
+                                    "${formatBytes(uiState.storage.totalReclaimableAppBytes)} app sandbox cache ready to clean"
+                                uiState.installedApps.any { it.isLargeApp } ->
+                                    "${uiState.installedApps.count { it.isLargeApp }} large apps ready for Guided Cache Cleaning"
                                 else -> "Check your Weekly Cleaning Report & AI Storage Audit"
                             },
                             style = MaterialTheme.typography.bodyMedium,
@@ -430,7 +432,7 @@ fun HomeHubScreen(
                 ) {
                     DashboardModuleCard(
                         title = "Cache Cleaner",
-                        subtitle = if (uiState.hasUsageAccess) formatBytes(cacheDisplayBytes) else "${uiState.installedApps.size} apps",
+                        subtitle = "${uiState.installedApps.size} apps ready",
                         icon = Icons.Default.CleaningServices,
                         accentColor = CyanElectric,
                         onClick = onOpenCacheCleaner,

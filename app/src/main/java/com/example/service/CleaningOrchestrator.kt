@@ -6,8 +6,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
 enum class CleaningMode {
-    AUTOMATIC,
-    MANUAL
+    GUIDED
 }
 
 enum class CleaningPromptPreference {
@@ -32,7 +31,7 @@ data class CleanedAppReportItem(
 
 data class CleaningSessionState(
     val isActive: Boolean = false,
-    val mode: CleaningMode = CleaningMode.AUTOMATIC,
+    val mode: CleaningMode = CleaningMode.GUIDED,
     val turboMode: Boolean = false,
     val queuePackages: List<String> = emptyList(),
     val queueAppNames: List<String> = emptyList(),
@@ -69,18 +68,12 @@ object CleaningOrchestrator {
     private val _session = MutableStateFlow(CleaningSessionState())
     val session: StateFlow<CleaningSessionState> = _session.asStateFlow()
 
-    @Volatile
-    var isServiceConnected: Boolean = false
-
-    @Volatile
-    var lastAutoStepTimestamp: Long = 0L
-
     fun startSession(
         packages: List<String>,
         appNames: List<String>,
         cacheBytesList: List<Long>,
-        mode: CleaningMode,
-        turboMode: Boolean
+        mode: CleaningMode = CleaningMode.GUIDED,
+        turboMode: Boolean = false
     ) {
         if (packages.isEmpty()) return
         val normalizedSizes = packages.indices.map { idx ->
@@ -94,11 +87,7 @@ object CleaningOrchestrator {
             queueAppNames = appNames,
             queueCacheBytes = normalizedSizes,
             currentIndex = 0,
-            currentStepLabel = if (mode == CleaningMode.AUTOMATIC) {
-                "Opening App Info for ${appNames.firstOrNull().orEmpty()}..."
-            } else {
-                "Tap Storage & cache -> Clear cache, then return"
-            },
+            currentStepLabel = "Tap App Info -> Storage & cache -> Clear cache, then tap Next App",
             completedCount = 0,
             cleanedBytesTotal = 0L,
             reportItems = emptyList(),
@@ -109,12 +98,8 @@ object CleaningOrchestrator {
         )
     }
 
-    fun updateStepLabel(label: String) {
-        _session.update { it.copy(currentStepLabel = label) }
-    }
-
     fun advanceToNext(
-        status: CleanedAppStatus = CleanedAppStatus.CLEANED,
+        status: CleanedAppStatus = CleanedAppStatus.MANUAL_DONE,
         freedBytesOverride: Long? = null
     ): Boolean {
         var hasMore = false
@@ -149,7 +134,7 @@ object CleaningOrchestrator {
                     cleanedBytesTotal = updatedTotalFreed,
                     reportItems = updatedReport,
                     finishedAtMillis = System.currentTimeMillis(),
-                    currentStepLabel = "All ${state.totalCount} app(s) processed",
+                    currentStepLabel = "All ${state.totalCount} app(s) reviewed",
                     isFinished = true
                 )
             } else {
@@ -159,11 +144,7 @@ object CleaningOrchestrator {
                     completedCount = newCompleted,
                     cleanedBytesTotal = updatedTotalFreed,
                     reportItems = updatedReport,
-                    currentStepLabel = if (state.mode == CleaningMode.AUTOMATIC) {
-                        "Opening ${state.queueAppNames.getOrNull(nextIdx).orEmpty()}..."
-                    } else {
-                        "Tap Clear cache in App Info, then return"
-                    }
+                    currentStepLabel = "Tap App Info -> Storage & cache -> Clear cache for ${state.queueAppNames.getOrNull(nextIdx).orEmpty()}"
                 )
             }
         }

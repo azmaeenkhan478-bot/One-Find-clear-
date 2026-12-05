@@ -1,5 +1,8 @@
 package com.example.ui.components
 
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -37,6 +40,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -130,10 +134,8 @@ fun BeforeAfterRamCard(
 fun BackgroundAppManagerCard(
     processes: List<BackgroundProcessEntry>,
     isLoading: Boolean,
-    hasUsageAccess: Boolean,
     onRefreshApps: () -> Unit,
-    onStopApp: (String) -> Unit,
-    onRequestUsageAccess: () -> Unit,
+    onOpenAppInfo: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     Card(
@@ -170,7 +172,7 @@ fun BackgroundAppManagerCard(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Eligible third-party apps (system apps protected)",
+                            text = "Inspect active user apps safely in System App Info",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -185,36 +187,6 @@ fun BackgroundAppManagerCard(
                         contentDescription = "Refresh Background Apps",
                         tint = MaterialTheme.colorScheme.primary
                     )
-                }
-            }
-
-            if (!hasUsageAccess) {
-                Spacer(modifier = Modifier.height(8.dp))
-                Surface(
-                    shape = MaterialTheme.shapes.medium,
-                    color = WarningAmber.copy(alpha = 0.14f)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = "Grant Usage Access to view recently active background apps.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        OutlinedButton(
-                            onClick = onRequestUsageAccess,
-                            modifier = Modifier.testTag("grant_usage_access_bg_button")
-                        ) {
-                            Text("Enable")
-                        }
-                    }
                 }
             }
 
@@ -296,7 +268,7 @@ fun BackgroundAppManagerCard(
                             }
                             Spacer(modifier = Modifier.width(8.dp))
                             OutlinedButton(
-                                onClick = { onStopApp(entry.packageName) },
+                                onClick = { onOpenAppInfo(entry.packageName) },
                                 modifier = Modifier
                                     .height(48.dp)
                                     .testTag("stop_bg_app_${entry.packageName}"),
@@ -304,11 +276,11 @@ fun BackgroundAppManagerCard(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.StopCircle,
-                                    contentDescription = "Stop ${entry.appName}",
+                                    contentDescription = "Manage ${entry.appName}",
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Stop")
+                                Text("Manage")
                             }
                         }
                     }
@@ -512,7 +484,6 @@ fun RestartOptimizeCard(
 
 @Composable
 fun RestartConfirmationDialog(
-    isAccessibilityEnabled: Boolean,
     onConfirmRestartAndOptimize: () -> Unit,
     onCancel: () -> Unit
 ) {
@@ -530,11 +501,7 @@ fun RestartConfirmationDialog(
         },
         text = {
             Text(
-                text = if (isAccessibilityEnabled) {
-                    "One Find Clear will record your current RAM usage, then open Android's supported Power/Restart menu so you can confirm Restart. After your device boots back up, a Before vs After Restart RAM Optimization Report will be shown."
-                } else {
-                    "Normal apps cannot silently restart Android devices. To open the system Power/Restart dialog safely, please grant Accessibility Service permission on the next screen, then confirm Restart."
-                }
+                text = "One Find Clear will record your current RAM usage snapshot safely without needing Accessibility permission. Next, hold your device Power button and tap Restart — your Before vs After Restart RAM Optimization Report will appear when your phone boots back up."
             )
         },
         confirmButton = {
@@ -546,7 +513,7 @@ fun RestartConfirmationDialog(
                 ),
                 modifier = Modifier.testTag("confirm_restart_optimize_button")
             ) {
-                Text(if (isAccessibilityEnabled) "Restart & Optimize" else "Grant Permission & Restart")
+                Text("Save Snapshot & Optimize")
             }
         },
         dismissButton = {

@@ -17,6 +17,4 @@
     <string name="ai_assistant_title">AI Smart Assistant</string>
     <string name="storage_health_report_title">Storage Health Report</string>
     <string name="deep_folder_scan_title">Deep Folder Inspector</string>
-    <string name="accessibility_service_label">One Find Clear Auto Cleaner</string>
-    <string name="accessibility_service_description">Optional assistant that taps Storage and Clear cache inside System Settings only while you run Automatic Cache Cleaning.</string>
 </resources>
