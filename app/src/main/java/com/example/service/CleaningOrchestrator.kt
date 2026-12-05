@@ -48,6 +48,7 @@ data class CleaningSessionState(
     val wasCancelled: Boolean = false
 ) {
     val totalCount: Int get() = queuePackages.size
+    val totalInitialCacheBytes: Long get() = queueCacheBytes.sum()
     val currentPackage: String? get() = queuePackages.getOrNull(currentIndex)
     val currentAppName: String get() = queueAppNames.getOrNull(currentIndex) ?: ""
     val currentCacheBytes: Long get() = queueCacheBytes.getOrElse(currentIndex) { 0L }
@@ -94,7 +95,7 @@ object CleaningOrchestrator {
             queueCacheBytes = normalizedSizes,
             currentIndex = 0,
             currentStepLabel = if (mode == CleaningMode.AUTOMATIC) {
-                "Opening ${appNames.firstOrNull().orEmpty()}..."
+                "Opening App Info for ${appNames.firstOrNull().orEmpty()}..."
             } else {
                 "Tap Storage & cache -> Clear cache, then return"
             },

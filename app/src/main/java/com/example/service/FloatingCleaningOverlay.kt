@@ -25,8 +25,8 @@ import com.example.data.formatBytes
 import kotlin.math.roundToInt
 
 /**
- * Side-docked Floating Progress Window rendered via TYPE_ACCESSIBILITY_OVERLAY
- * while Automatic Cache Cleaning navigates across System Settings screens.
+ * Right-side docked Floating Progress Window rendered via TYPE_ACCESSIBILITY_OVERLAY
+ * while Automatic Cache Cleaning steps through App Info -> Storage & cache -> Clear cache.
  */
 class FloatingCleaningOverlay(
     private val context: Context,
@@ -38,11 +38,13 @@ class FloatingCleaningOverlay(
     private var layoutParams: WindowManager.LayoutParams? = null
 
     private var titleText: TextView? = null
+    private var modeBadgeText: TextView? = null
     private var cancelButton: ImageButton? = null
     private var appIconView: ImageView? = null
     private var appNameText: TextView? = null
     private var progressBadgeText: TextView? = null
     private var stepStatusText: TextView? = null
+    private var beforeSizeText: TextView? = null
     private var horizontalProgressBar: ProgressBar? = null
     private var cleanedTotalText: TextView? = null
     private var loadingSpinner: ProgressBar? = null
@@ -67,20 +69,20 @@ class FloatingCleaningOverlay(
 
     @SuppressLint("ClickableViewAccessibility")
     private fun createAndAttachView() {
-        val cardWidthPx = dp(188)
+        val cardWidthPx = dp(202)
         val container = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), dp(10), dp(12), dp(12))
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(18).toFloat()
-                setColor(Color.parseColor("#F20A1322"))
+                setColor(Color.parseColor("#F50A1322"))
                 setStroke(dp(1.5f), Color.parseColor("#00E5FF"))
             }
-            elevation = dp(12).toFloat()
+            elevation = dp(14).toFloat()
         }
 
-        // Drag handle + Header row
+        // Header row: Green live dot + "Clear Cache" main title + mode chip + Close
         val headerRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -101,34 +103,53 @@ class FloatingCleaningOverlay(
         }
 
         val headerTitle = TextView(context).apply {
-            text = "AUTO CLEAN"
+            text = "Clear Cache"
             setTextColor(Color.parseColor("#00E5FF"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             typeface = Typeface.DEFAULT_BOLD
-            letterSpacing = 0.06f
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }.also { titleText = it }
 
+        val badge = TextView(context).apply {
+            text = "AUTO"
+            setTextColor(Color.parseColor("#FFC107"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(5), dp(2), dp(5), dp(2))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(6).toFloat()
+                setColor(Color.parseColor("#22FFC107"))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                marginEnd = dp(5)
+            }
+        }.also { modeBadgeText = it }
+
         val closeBtn = ImageButton(context).apply {
             setImageResource(android.R.drawable.ic_menu_close_clear_cancel)
-            imageTintList = ColorStateList.valueOf(Color.parseColor("#B0C4DE"))
+            imageTintList = ColorStateList.valueOf(Color.parseColor("#C8D8EA"))
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#22FFFFFF"))
+                setColor(Color.parseColor("#24FFFFFF"))
             }
             contentDescription = "Cancel Cleaning"
             scaleType = ImageView.ScaleType.CENTER_INSIDE
             setPadding(dp(4), dp(4), dp(4), dp(4))
-            layoutParams = LinearLayout.LayoutParams(dp(28), dp(28))
+            layoutParams = LinearLayout.LayoutParams(dp(26), dp(26))
             setOnClickListener { onCancelClicked() }
         }.also { cancelButton = it }
 
         headerRow.addView(liveDot)
         headerRow.addView(headerTitle)
+        headerRow.addView(badge)
         headerRow.addView(closeBtn)
         container.addView(headerRow)
 
-        // App Icon + Spinning Ring + Name/Progress Row
+        // App Icon + Spinning Ring + App Name & "3/8 • 37%" Counter
         val appRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -136,7 +157,7 @@ class FloatingCleaningOverlay(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                topMargin = dp(8)
+                topMargin = dp(9)
             }
         }
 
@@ -177,7 +198,7 @@ class FloatingCleaningOverlay(
         val progressBadge = TextView(context).apply {
             text = "0/0 • 0%"
             setTextColor(Color.parseColor("#00E5FF"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             typeface = Typeface.DEFAULT_BOLD
         }.also { progressBadgeText = it }
 
@@ -188,10 +209,10 @@ class FloatingCleaningOverlay(
         appRow.addView(metaCol)
         container.addView(appRow)
 
-        // Step label
+        // Processing Status label
         val stepTv = TextView(context).apply {
             text = "Waiting for Settings..."
-            setTextColor(Color.parseColor("#9FB4CC"))
+            setTextColor(Color.parseColor("#AEC0D6"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
@@ -199,12 +220,12 @@ class FloatingCleaningOverlay(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                topMargin = dp(6)
+                topMargin = dp(7)
             }
         }.also { stepStatusText = it }
         container.addView(stepTv)
 
-        // Horizontal determinate progress bar
+        // Horizontal progress bar
         val linearProgress = ProgressBar(
             context,
             null,
@@ -223,24 +244,40 @@ class FloatingCleaningOverlay(
         }.also { horizontalProgressBar = it }
         container.addView(linearProgress)
 
-        // Cleaned MB/GB Summary Pill
+        // Cache Before Cleaning label
+        val beforeTv = TextView(context).apply {
+            text = "Before: 0 B"
+            setTextColor(Color.parseColor("#90A4BF"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(6)
+            }
+        }.also { beforeSizeText = it }
+        container.addView(beforeTv)
+
+        // Total Cache Cleared Pill
         val cleanedBanner = TextView(context).apply {
-            text = "Cleaned: 0 B"
-            setTextColor(Color.parseColor("#00E676"))
+            text = "Cleared: 0 B"
+            setTextColor(Color.parseColor("#10E896"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
-            setPadding(dp(8), dp(5), dp(8), dp(5))
+            setPadding(dp(8), dp(6), dp(8), dp(6))
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(10).toFloat()
-                setColor(Color.parseColor("#2400E676"))
+                setColor(Color.parseColor("#2410E896"))
             }
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                topMargin = dp(8)
+                topMargin = dp(6)
             }
         }.also { cleanedTotalText = it }
         container.addView(cleanedBanner)
@@ -265,7 +302,7 @@ class FloatingCleaningOverlay(
             y = -dp(36)
         }
 
-        // Allow dragging vertically along the right edge
+        // Draggable vertically along the right edge
         var startY = 0
         var touchStartY = 0f
         container.setOnTouchListener { _, event ->
@@ -293,26 +330,37 @@ class FloatingCleaningOverlay(
     }
 
     private fun bindState(state: CleaningSessionState) {
-        val title = if (state.isFinished) {
-            "COMPLETE"
-        } else if (state.turboMode) {
-            "TURBO AUTO"
-        } else {
-            "AUTO CLEAN"
+        titleText?.text = "Clear Cache"
+        modeBadgeText?.text = when {
+            state.isFinished -> "DONE"
+            state.turboMode -> "TURBO"
+            else -> "AUTO"
         }
-        titleText?.text = title
 
         val stepNum = state.currentStepDisplayNumber
         val pct = if (state.isFinished) 100 else state.progressPercent
         progressBadgeText?.text = "$stepNum/${state.totalCount} • $pct%"
+
         appNameText?.text = if (state.isFinished) {
-            "Finished!"
+            "All ${state.totalCount} Apps Done"
         } else {
             state.currentAppName.ifBlank { "Preparing..." }
         }
+
         stepStatusText?.text = state.currentStepLabel
         horizontalProgressBar?.progress = pct.coerceAtLeast(4)
-        cleanedTotalText?.text = "Cleaned: ${formatBytes(state.cleanedBytesTotal)}"
+
+        beforeSizeText?.text = if (state.isFinished) {
+            "Cache Before: ${formatBytes(state.totalInitialCacheBytes)}"
+        } else {
+            "Before: ${formatBytes(state.currentCacheBytes)} (Total ${formatBytes(state.totalInitialCacheBytes)})"
+        }
+
+        cleanedTotalText?.text = if (state.isFinished) {
+            "Total Cleared: ${formatBytes(state.cleanedBytesTotal)}"
+        } else {
+            "Cleared: ${formatBytes(state.cleanedBytesTotal)}"
+        }
 
         loadingSpinner?.visibility = if (state.isActive) View.VISIBLE else View.GONE
         cancelButton?.visibility = if (state.isActive) View.VISIBLE else View.GONE

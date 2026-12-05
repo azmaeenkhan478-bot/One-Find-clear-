@@ -820,9 +820,9 @@ private fun ActiveCleaningProgressDialog(
             ) {
                 Text(
                     text = if (session.mode == CleaningMode.AUTOMATIC) {
-                        "Auto Cleaning Active"
+                        "Clear Cache"
                     } else {
-                        "Manual Cleaning Progress"
+                        "Clear Cache (Manual)"
                     }
                 )
                 if (session.turboMode) {
@@ -870,12 +870,17 @@ private fun ActiveCleaningProgressDialog(
                     color = CyanElectric,
                     trackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
                 )
+                Text(
+                    text = "Cache Before: ${formatBytes(session.currentCacheBytes)} • Queue Total ${formatBytes(session.totalInitialCacheBytes)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 Surface(
                     shape = MaterialTheme.shapes.small,
                     color = EmeraldMint.copy(alpha = 0.14f)
                 ) {
                     Text(
-                        text = "Total Cleaned: ${formatBytes(session.cleanedBytesTotal)}",
+                        text = "Total Cleared: ${formatBytes(session.cleanedBytesTotal)}",
                         style = MaterialTheme.typography.labelLarge,
                         color = EmeraldMint,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
@@ -883,7 +888,7 @@ private fun ActiveCleaningProgressDialog(
                 }
                 Text(
                     text = if (session.mode == CleaningMode.AUTOMATIC) {
-                        "Floating progress window is active on the side of your screen."
+                        "${session.currentStepLabel}\nRight-edge floating progress window active over Settings."
                     } else {
                         session.currentStepLabel
                     },
@@ -950,7 +955,7 @@ private fun FinalCleaningReportDialog(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = if (session.wasCancelled) "Cleaning Stopped" else "Final Cleaning Report",
+                    text = if (session.wasCancelled) "Clear Cache Stopped" else "Clear Cache Complete",
                     style = MaterialTheme.typography.titleLarge
                 )
                 if (session.turboMode) {
@@ -963,7 +968,6 @@ private fun FinalCleaningReportDialog(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                // Hero Total Cache Cleaned Banner
                 Surface(
                     shape = MaterialTheme.shapes.large,
                     color = EmeraldMint.copy(alpha = 0.14f),
@@ -982,7 +986,7 @@ private fun FinalCleaningReportDialog(
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = "TOTAL CACHE CLEANED",
+                            text = "TOTAL CACHE CLEARED",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -992,7 +996,7 @@ private fun FinalCleaningReportDialog(
                             color = EmeraldMint
                         )
                         Text(
-                            text = "${session.completedCount}/${session.totalCount} apps • ${session.durationSeconds}s",
+                            text = "Before: ${formatBytes(session.totalInitialCacheBytes)} • ${session.completedCount}/${session.totalCount} apps • ${session.durationSeconds}s",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

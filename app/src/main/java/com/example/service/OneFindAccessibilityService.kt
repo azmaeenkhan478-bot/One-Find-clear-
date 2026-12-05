@@ -1,11 +1,15 @@
 package com.example.service
 
 import android.accessibilityservice.AccessibilityService
+import android.app.AppOpsManager
+import android.app.usage.StorageStatsManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.Process
 import android.provider.Settings
 import android.text.TextUtils
 import android.util.Log
@@ -29,11 +33,12 @@ class OneFindAccessibilityService : AccessibilityService() {
     private var lastLaunchedIndex = -1
     private var clickedStorageForCurrent = false
     private var clickedClearForCurrent = false
-    private var scrolledOnceForCurrent = false
+    private var scrollAttemptsForCurrent = 0
     private var returnedToAppForSession = false
 
     private var launchRunnable: Runnable? = null
     private var advanceRunnable: Runnable? = null
+    private var periodicScanRunnable: Runnable? = null
     private var watchdogRunnable: Runnable? = null
     private var finishHideRunnable: Runnable? = null
 
@@ -82,20 +87,23 @@ class OneFindAccessibilityService : AccessibilityService() {
                 lastLaunchedIndex = state.currentIndex
                 clickedStorageForCurrent = false
                 clickedClearForCurrent = false
-                scrolledOnceForCurrent = false
+                scrollAttemptsForCurrent = 0
+                CleaningOrchestrator.lastAutoStepTimestamp = 0L
                 clearStepRunnables()
 
                 val targetPkg = state.currentPackage
                 val expectedIdx = state.currentIndex
                 if (!targetPkg.isNullOrBlank()) {
-                    val launchDelay = if (state.turboMode) 180L else 320L
+                    CleaningOrchestrator.updateStepLabel("Opening App Info...")
+                    val launchDelay = if (state.turboMode) 150L else 280L
                     val launchTask = Runnable {
                         launchAppInfo(targetPkg)
+                        schedulePeriodicUiScan(expectedIdx, state.turboMode)
                     }
                     launchRunnable = launchTask
                     mainHandler.postDelayed(launchTask, launchDelay)
 
-                    val timeoutMs = if (state.turboMode) 4200L else 6000L
+                    val timeoutMs = if (state.turboMode) 5200L else 7200L
                     val timeoutTask = Runnable {
                         val current = CleaningOrchestrator.session.value
                         if (current.isActive &&
@@ -124,7 +132,7 @@ class OneFindAccessibilityService : AccessibilityService() {
                         returnToApp()
                     }
                     finishHideRunnable = hideTask
-                    mainHandler.postDelayed(hideTask, 650L)
+                    mainHandler.postDelayed(hideTask, 950L)
                 } else {
                     floatingOverlay?.hide()
                     returnToApp()
@@ -137,88 +145,177 @@ class OneFindAccessibilityService : AccessibilityService() {
         }
     }
 
+    private fun schedulePeriodicUiScan(expectedIndex: Int, turboMode: Boolean) {
+        val intervalMs = if (turboMode) 450L else 680L
+        val task = object : Runnable {
+            override fun run() {
+                val current = CleaningOrchestrator.session.value
+                if (!current.isActive ||
+                    current.mode != CleaningMode.AUTOMATIC ||
+                    current.currentIndex != expectedIndex ||
+                    clickedClearForCurrent
+                ) {
+                    return
+                }
+                inspectAndAutomateActiveWindow()
+                mainHandler.postDelayed(this, intervalMs)
+            }
+        }
+        periodicScanRunnable = task
+        mainHandler.postDelayed(task, intervalMs)
+    }
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        inspectAndAutomateActiveWindow()
+    }
+
+    private fun inspectAndAutomateActiveWindow() {
         val state = CleaningOrchestrator.session.value
-        if (!state.isActive || state.mode != CleaningMode.AUTOMATIC) return
+        if (!state.isActive || state.mode != CleaningMode.AUTOMATIC || clickedClearForCurrent) return
 
         val root = rootInActiveWindow ?: return
         val activePkg = root.packageName?.toString().orEmpty()
         if (activePkg == packageName) return
+
         val isSettingsPackage = activePkg.contains("settings", ignoreCase = true) ||
             activePkg == "com.miui.securitycenter" ||
-            activePkg == "com.oplus.appdetail"
+            activePkg == "com.oplus.appdetail" ||
+            activePkg == "com.coloros.appdetail"
         if (!isSettingsPackage) return
 
         val now = System.currentTimeMillis()
-        val cooldown = if (state.turboMode) 220L else 420L
+        val cooldown = if (state.turboMode) 180L else 320L
         if (now - CleaningOrchestrator.lastAutoStepTimestamp < cooldown) return
 
-        // Step 1: Look for "Clear cache" button directly if on Storage screen
-        val clearMatch = findMatchWithClickableAncestor(
+        // Step 1: Locate and click ONLY "Clear cache" (never Clear storage / Clear data).
+        val clearMatch = findSafeNodeWithClickableAncestor(
             root = root,
-            exactOrPriorityLabels = listOf("Clear cache", "CLEAR CACHE", "Clear Cache")
+            priorityLabels = listOf("Clear cache", "CLEAR CACHE", "Clear Cache"),
+            forbiddenSubstrings = listOf("data", "storage", "all", "manage", "space")
         )
-        if (clearMatch != null && !clickedClearForCurrent) {
+        if (clearMatch != null) {
             val (rawNode, clickable) = clearMatch
             CleaningOrchestrator.lastAutoStepTimestamp = now
             clickedClearForCurrent = true
             watchdogRunnable?.let { mainHandler.removeCallbacks(it) }
+            periodicScanRunnable?.let { mainHandler.removeCallbacks(it) }
 
+            val targetPkg = state.currentPackage.orEmpty()
+            val cacheBefore = state.currentCacheBytes
             val isEnabled = rawNode.isEnabled && clickable.isEnabled
-            val nextStatus = if (isEnabled) {
+
+            if (isEnabled) {
+                CleaningOrchestrator.updateStepLabel("Clicking Clear cache...")
                 clickable.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-                CleaningOrchestrator.updateStepLabel("Cleared ${state.currentAppName}!")
-                CleanedAppStatus.CLEANED
+                val verifyDelay = if (state.turboMode) 320L else 520L
+                val nextTask = Runnable {
+                    // Attempt optional confirmation button if OEM Settings prompted specifically for cache clear
+                    handleOptionalCacheConfirmDialog()
+                    val afterBytes = measurePackageCacheBytes(targetPkg)
+                    val measuredFreed = if (afterBytes != null && cacheBefore > 0L) {
+                        (cacheBefore - afterBytes).coerceAtLeast(0L)
+                    } else {
+                        cacheBefore
+                    }
+                    CleaningOrchestrator.updateStepLabel("Cleared ${state.currentAppName}!")
+                    CleaningOrchestrator.advanceToNext(
+                        status = CleanedAppStatus.CLEANED,
+                        freedBytesOverride = measuredFreed
+                    )
+                }
+                advanceRunnable = nextTask
+                mainHandler.postDelayed(nextTask, verifyDelay)
             } else {
                 CleaningOrchestrator.updateStepLabel("${state.currentAppName} cache is 0 B")
-                CleanedAppStatus.ALREADY_EMPTY
+                val nextTask = Runnable {
+                    CleaningOrchestrator.advanceToNext(
+                        status = CleanedAppStatus.ALREADY_EMPTY,
+                        freedBytesOverride = 0L
+                    )
+                }
+                advanceRunnable = nextTask
+                mainHandler.postDelayed(nextTask, if (state.turboMode) 180L else 300L)
             }
-
-            val advanceDelay = if (state.turboMode) 260L else 480L
-            val nextTask = Runnable {
-                CleaningOrchestrator.advanceToNext(nextStatus)
-            }
-            advanceRunnable = nextTask
-            mainHandler.postDelayed(nextTask, advanceDelay)
             return
         }
 
-        // Step 2: Otherwise look for "Storage & cache" or "Storage" on App Info screen
-        if (!clickedStorageForCurrent && !clickedClearForCurrent) {
-            val storageMatch = findMatchWithClickableAncestor(
+        // Step 2: Otherwise locate and click "Storage & cache" or "Storage" on the App Info page.
+        if (!clickedStorageForCurrent) {
+            val storageMatch = findSafeNodeWithClickableAncestor(
                 root = root,
-                exactOrPriorityLabels = listOf(
+                priorityLabels = listOf(
                     "Storage & cache",
                     "Storage and cache",
                     "Storage usage",
                     "App storage",
                     "Internal storage",
                     "Storage"
-                )
+                ),
+                forbiddenSubstrings = listOf("clear", "delete", "manage", "uninstall", "data usage")
             )
             if (storageMatch != null) {
                 CleaningOrchestrator.lastAutoStepTimestamp = now
                 clickedStorageForCurrent = true
-                CleaningOrchestrator.updateStepLabel("Opening Storage...")
+                CleaningOrchestrator.updateStepLabel("Opening Storage & cache...")
                 storageMatch.second.performAction(AccessibilityNodeInfo.ACTION_CLICK)
                 return
             }
 
-            if (!scrolledOnceForCurrent) {
+            if (scrollAttemptsForCurrent < 3) {
                 val scrollable = findScrollableNode(root)
                 if (scrollable != null) {
                     CleaningOrchestrator.lastAutoStepTimestamp = now
-                    scrolledOnceForCurrent = true
+                    scrollAttemptsForCurrent++
+                    CleaningOrchestrator.updateStepLabel("Scanning App Info...")
                     scrollable.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
                 }
             }
         }
     }
 
+    private fun handleOptionalCacheConfirmDialog() {
+        val root = rootInActiveWindow ?: return
+        val mentionsCacheOnly = root.findAccessibilityNodeInfosByText("cache")
+            .any { node ->
+                val t = node.text?.toString().orEmpty()
+                t.contains("cache", ignoreCase = true) && !t.contains("app data", ignoreCase = true)
+            }
+        if (!mentionsCacheOnly) return
+
+        val okBtn = findSafeNodeWithClickableAncestor(
+            root = root,
+            priorityLabels = listOf("OK", "Clear cache", "Clear"),
+            forbiddenSubstrings = listOf("data", "storage", "cancel", "delete all")
+        )
+        okBtn?.second?.takeIf { it.isEnabled }?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+    }
+
+    private fun measurePackageCacheBytes(packageName: String): Long? {
+        if (packageName.isBlank() || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return null
+        val appOps = getSystemService(Context.APP_OPS_SERVICE) as? AppOpsManager ?: return null
+        val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            appOps.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), this.packageName)
+        } else {
+            @Suppress("DEPRECATION")
+            appOps.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), this.packageName)
+        }
+        if (mode != AppOpsManager.MODE_ALLOWED) return null
+
+        return runCatching {
+            val statsMgr = getSystemService(Context.STORAGE_STATS_SERVICE) as StorageStatsManager
+            val appInfo = packageManager.getApplicationInfo(packageName, 0)
+            statsMgr.queryStatsForPackage(appInfo.storageUuid, packageName, Process.myUserHandle()).cacheBytes
+        }.getOrNull()
+    }
+
     private fun launchAppInfo(targetPackage: String) {
         val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
             data = Uri.fromParts("package", targetPackage, null)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_CLEAR_TASK or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP
+            )
         }
         runCatching { startActivity(intent) }
             .onFailure { Log.e(TAG, "Failed to open App Info for $targetPackage", it) }
@@ -238,6 +335,7 @@ class OneFindAccessibilityService : AccessibilityService() {
     private fun clearStepRunnables() {
         launchRunnable?.let { mainHandler.removeCallbacks(it) }
         advanceRunnable?.let { mainHandler.removeCallbacks(it) }
+        periodicScanRunnable?.let { mainHandler.removeCallbacks(it) }
         watchdogRunnable?.let { mainHandler.removeCallbacks(it) }
     }
 
@@ -246,18 +344,25 @@ class OneFindAccessibilityService : AccessibilityService() {
         finishHideRunnable?.let { mainHandler.removeCallbacks(it) }
     }
 
-    private fun findMatchWithClickableAncestor(
+    private fun findSafeNodeWithClickableAncestor(
         root: AccessibilityNodeInfo,
-        exactOrPriorityLabels: List<String>
+        priorityLabels: List<String>,
+        forbiddenSubstrings: List<String>
     ): Pair<AccessibilityNodeInfo, AccessibilityNodeInfo>? {
-        for (label in exactOrPriorityLabels) {
+        for (label in priorityLabels) {
             val matches = root.findAccessibilityNodeInfosByText(label)
             for (node in matches) {
                 val txt = node.text?.toString()?.trim().orEmpty()
                 val desc = node.contentDescription?.toString()?.trim().orEmpty()
+                val combined = "$txt $desc".trim()
+                val isForbidden = forbiddenSubstrings.any { bad ->
+                    combined.contains(bad, ignoreCase = true)
+                }
+                if (isForbidden) continue
+
                 val matchesCleanly = txt.equals(label, ignoreCase = true) ||
                     desc.equals(label, ignoreCase = true) ||
-                    txt.contains(label, ignoreCase = true)
+                    (txt.contains(label, ignoreCase = true) && txt.length <= label.length + 14)
                 if (!matchesCleanly) continue
 
                 val clickable = findClickableAncestor(node) ?: continue
