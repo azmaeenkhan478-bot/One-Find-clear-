@@ -82,6 +82,10 @@ import com.example.ui.components.ProBadge
 import com.example.ui.components.SectionHeader
 import com.example.ui.theme.CyanElectric
 import com.example.ui.theme.DangerCoral
+import com.example.ui.theme.DustbinAuroraMint
+import com.example.ui.theme.DustbinCyanEdge
+import com.example.ui.theme.DustbinDeepMidnight
+import com.example.ui.theme.DustbinVioletGlow
 import com.example.ui.theme.EmeraldMint
 import com.example.ui.theme.ProGold
 
@@ -125,17 +129,33 @@ fun HomeHubScreen(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    val headerPulseTransition = rememberInfiniteTransition(label = "home_dustbin_halo")
+                    val headerHalo by headerPulseTransition.animateFloat(
+                        initialValue = 0.65f,
+                        targetValue = 1f,
+                        animationSpec = infiniteRepeatable(
+                            animation = tween(1600, easing = FastOutSlowInEasing),
+                            repeatMode = RepeatMode.Reverse
+                        ),
+                        label = "header_halo_alpha"
+                    )
                     Surface(
-                        modifier = Modifier.size(44.dp),
+                        modifier = Modifier.size(46.dp),
                         shape = CircleShape,
-                        color = Color(0xFF060B16),
+                        color = DustbinDeepMidnight,
                         border = BorderStroke(
-                            1.5.dp,
-                            Brush.linearGradient(listOf(CyanElectric, EmeraldMint))
+                            1.8.dp,
+                            Brush.linearGradient(
+                                listOf(
+                                    DustbinCyanEdge.copy(alpha = headerHalo),
+                                    DustbinVioletGlow,
+                                    DustbinAuroraMint.copy(alpha = headerHalo)
+                                )
+                            )
                         )
                     ) {
                         Image(
-                            painter = painterResource(id = R.drawable.img_dustbin_logo_1796393802102),
+                            painter = painterResource(id = R.drawable.img_dustbin_unique_1796472746717),
                             contentDescription = stringResource(R.string.app_name),
                             contentScale = ContentScale.Crop,
                             modifier = Modifier

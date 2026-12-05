@@ -38,3 +38,11 @@ val AlabasterSurfaceElevated = Color(0xFFE8F0FA)
 val AlabasterOutline = Color(0xFFCBD8EB)
 val TextPrimaryLight = Color(0xFF0B1324)
 val TextSecondaryLight = Color(0xFF4F607E)
+
+// Signature Unique Dustbin Entry & Emblem Palette (exact image colors)
+val DustbinDeepMidnight = Color(0xFF080C18)
+val DustbinCyanEdge = Color(0xFF14E8FF)
+val DustbinVioletGlow = Color(0xFF9368FF)
+val DustbinAuroraMint = Color(0xFF3BFFB8)
+val DustbinCoreIce = Color(0xFFE0FAFF)
+

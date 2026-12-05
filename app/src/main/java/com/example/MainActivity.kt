@@ -5,12 +5,15 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -41,10 +44,17 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import com.example.ui.theme.DustbinAuroraMint
+import com.example.ui.theme.DustbinCyanEdge
+import com.example.ui.theme.DustbinDeepMidnight
+import com.example.ui.theme.DustbinVioletGlow
+import com.example.ui.theme.OneFindClearTheme
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Brush
@@ -78,7 +88,6 @@ import com.example.ui.screens.ProSuiteScreen
 import com.example.ui.screens.RamAndBatteryScreen
 import com.example.ui.screens.ToolboxScreen
 import com.example.ui.screens.ToolboxSubTab
-import com.example.ui.theme.OneFindClearTheme
 
 object AppRoutes {
     const val HOME = "home"
@@ -116,13 +125,17 @@ class MainActivity : ComponentActivity() {
 
                 Surface(
                     modifier = Modifier.fillMaxSize(),
-                    color = MaterialTheme.colorScheme.background
+                    color = DustbinDeepMidnight
                 ) {
                     AnimatedContent(
                         targetState = showSplash,
                         transitionSpec = {
-                            (fadeIn(tween(520)) + scaleIn(initialScale = 0.94f, animationSpec = tween(520)))
-                                .togetherWith(fadeOut(tween(380)) + scaleOut(targetScale = 1.06f, animationSpec = tween(380)))
+                            (fadeIn(tween(520, easing = FastOutSlowInEasing)) +
+                                scaleIn(initialScale = 0.93f, animationSpec = tween(520, easing = FastOutSlowInEasing)))
+                                .togetherWith(
+                                    fadeOut(tween(380, easing = FastOutSlowInEasing)) +
+                                        scaleOut(targetScale = 1.07f, animationSpec = tween(380))
+                                )
                         },
                         label = "splash_to_home"
                     ) { isSplashVisible ->
@@ -131,7 +144,7 @@ class MainActivity : ComponentActivity() {
                                 onSplashFinished = { showSplash = false }
                             )
                         } else {
-                            OneFindClearApp()
+                            OneFindClearApp(animateEntryAura = true)
                         }
                     }
                 }
@@ -142,8 +155,16 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun OneFindClearApp(
+    animateEntryAura: Boolean = false,
     viewModel: MainViewModel = viewModel()
 ) {
+    val entryAuraProgress = remember { Animatable(if (animateEntryAura) 1f else 0f) }
+    LaunchedEffect(animateEntryAura) {
+        if (animateEntryAura) {
+            entryAuraProgress.animateTo(0f, tween(760, easing = FastOutSlowInEasing))
+        }
+    }
+
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route ?: AppRoutes.HOME
@@ -226,13 +247,32 @@ fun OneFindClearApp(
                     .background(
                         Brush.verticalGradient(
                             colors = listOf(
-                                Color(0xCC060B16),
-                                Color(0xE6070D19),
+                                Color(0xCC080C18),
+                                Color(0xE6080C18),
                                 Color(0xF5070D19)
                             )
                         )
                     )
             )
+            if (entryAuraProgress.value > 0.01f) {
+                val aura = entryAuraProgress.value
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                DustbinCyanEdge.copy(alpha = 0.24f * aura),
+                                DustbinVioletGlow.copy(alpha = 0.20f * aura),
+                                DustbinAuroraMint.copy(alpha = 0.10f * aura),
+                                Color.Transparent
+                            ),
+                            center = androidx.compose.ui.geometry.Offset(size.width / 2f, size.height * 0.22f),
+                            radius = size.maxDimension * (0.55f + (1f - aura) * 0.45f)
+                        ),
+                        radius = size.maxDimension,
+                        center = androidx.compose.ui.geometry.Offset(size.width / 2f, size.height * 0.22f)
+                    )
+                }
+            }
 
             Scaffold(
                 containerColor = Color.Transparent,

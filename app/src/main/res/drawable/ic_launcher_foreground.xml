@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/img_dustbin_logo_1796393802102"
+        android:drawable="@drawable/img_dustbin_unique_1796472746717"
         android:gravity="center" />
 </layer-list>
