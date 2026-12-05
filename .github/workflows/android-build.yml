@@ -34,6 +34,9 @@ jobs:
         run: |
           SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           echo "Using Android SDK at: $SDK_DIR"
+          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
+
           mkdir -p "$SDK_DIR/licenses"
           grep -qxF "24333f8a63b6825ea9c5514f83c2829b004d1fee" "$SDK_DIR/licenses/android-sdk-license" 2>/dev/null || printf '\n24333f8a63b6825ea9c5514f83c2829b004d1fee\n' >> "$SDK_DIR/licenses/android-sdk-license"
           grep -qxF "84831b9409646a918e30573bab4c9c91346d8abd" "$SDK_DIR/licenses/android-sdk-preview-license" 2>/dev/null || printf '\n84831b9409646a918e30573bab4c9c91346d8abd\n' >> "$SDK_DIR/licenses/android-sdk-preview-license"
@@ -50,13 +53,14 @@ jobs:
           if [ -n "$SDK_MGR" ]; then
             echo "Found sdkmanager: $SDK_MGR"
             yes | "$SDK_MGR" --sdk_root="$SDK_DIR" --licenses >/dev/null 2>&1 || true
-            if [ ! -d "$SDK_DIR/platforms/android-36.1" ] || [ ! -d "$SDK_DIR/build-tools/36.0.0" ]; then
+            if [ ! -f "$SDK_DIR/platforms/android-36.1/android.jar" ] || [ ! -d "$SDK_DIR/build-tools/36.0.0" ]; then
               yes | "$SDK_MGR" --sdk_root="$SDK_DIR" --install "platforms;android-36.1" "build-tools;36.0.0"
             fi
           else
             echo "Warning: sdkmanager not found under $SDK_DIR"
           fi
-          ls -la "$SDK_DIR/platforms" "$SDK_DIR/build-tools" || true
+          test -f "$SDK_DIR/platforms/android-36.1/android.jar"
+          echo "Verified Android 36.1 platform jar."
 
       - name: Restore or initialize debug signing keystore
         run: |
@@ -100,13 +104,21 @@ jobs:
 
       - name: Build Debug APK
         run: |
+          set -o pipefail
           ./gradlew :app:assembleDebug \
             --no-daemon \
             --no-configuration-cache \
+            --no-build-cache \
             --console=plain \
-            -Dorg.gradle.jvmargs="-Xmx3584m -XX:MaxMetaspaceSize=1024m -Dfile.encoding=UTF-8" \
+            -Dorg.gradle.jvmargs="-Xmx2560m -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8" \
             -Dorg.gradle.workers.max=2 \
-            --stacktrace
+            --stacktrace 2>&1 | tee debug-build.log || {
+              echo "### Debug APK Build Error Details" >> "$GITHUB_STEP_SUMMARY"
+              echo '```' >> "$GITHUB_STEP_SUMMARY"
+              grep -A 35 -E "^FAILURE:|> Task .* FAILED" debug-build.log | head -n 60 >> "$GITHUB_STEP_SUMMARY" || tail -n 60 debug-build.log >> "$GITHUB_STEP_SUMMARY"
+              echo '```' >> "$GITHUB_STEP_SUMMARY"
+              exit 1
+            }
 
       - name: Upload Debug APK Artifact
         uses: actions/upload-artifact@v4
@@ -118,15 +130,23 @@ jobs:
 
       - name: Run Unit Tests
         run: |
+          set -o pipefail
           ./gradlew :app:testDebugUnitTest \
             --tests "com.example.ExampleUnitTest" \
             --tests "com.example.OfflineAiAssistantEngineTest" \
             --no-daemon \
             --no-configuration-cache \
+            --no-build-cache \
             --console=plain \
-            -Dorg.gradle.jvmargs="-Xmx3584m -XX:MaxMetaspaceSize=1024m -Dfile.encoding=UTF-8" \
+            -Dorg.gradle.jvmargs="-Xmx2560m -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8" \
             -Dorg.gradle.workers.max=2 \
-            --stacktrace
+            --stacktrace 2>&1 | tee unit-test.log || {
+              echo "### Unit Test Error Details" >> "$GITHUB_STEP_SUMMARY"
+              echo '```' >> "$GITHUB_STEP_SUMMARY"
+              grep -A 35 -E "^FAILURE:|> Task .* FAILED" unit-test.log | head -n 60 >> "$GITHUB_STEP_SUMMARY" || tail -n 60 unit-test.log >> "$GITHUB_STEP_SUMMARY"
+              echo '```' >> "$GITHUB_STEP_SUMMARY"
+              exit 1
+            }
 
       - name: Build Signed Release APK & AAB
         if: steps.release_signing.outputs.enabled == 'true'
@@ -138,8 +158,9 @@ jobs:
           ./gradlew :app:assembleRelease :app:bundleRelease \
             --no-daemon \
             --no-configuration-cache \
+            --no-build-cache \
             --console=plain \
-            -Dorg.gradle.jvmargs="-Xmx3584m -XX:MaxMetaspaceSize=1024m -Dfile.encoding=UTF-8" \
+            -Dorg.gradle.jvmargs="-Xmx2560m -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8" \
             -Dorg.gradle.workers.max=2 \
             --stacktrace
 
